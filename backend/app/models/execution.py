@@ -46,6 +46,7 @@ class TestCase(Base):
     """
     Hidden reference test cases for code evaluation.
     """
+    __test__ = False
     __tablename__ = "test_cases"
 
     problem_id: Mapped[int] = mapped_column(
@@ -109,6 +110,7 @@ class TestResult(Base):
     """
     Individual test-case result for an evaluation attempt.
     """
+    __test__ = False
     __tablename__ = "test_results"
 
     attempt_id: Mapped[int] = mapped_column(
