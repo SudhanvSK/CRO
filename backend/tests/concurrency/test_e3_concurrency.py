@@ -1,0 +1,163 @@
+"""
+Concurrency & Race Condition Tests for Engine 3: Resource Allocation
+Verifies NFR-05, NFR-06:
+- Two competing jobs for the last available CPU or GPU unit.
+- Exactly one succeeds, one fails / rolls back.
+- Zero over-allocation events under concurrent stress.
+- Consistent audit logging.
+"""
+import pytest
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.models.base import Base
+from app.models.resources import Resource, Allocation, AllocationAudit
+from app.models.users import User
+from app.models.jobs import Job, WorkloadType
+from app.engines.e3_allocation.service import ResourceAllocationService
+from app.engines.e3_allocation.schemas import ResourceVector, AllocationOutcome
+
+@pytest.fixture
+def concurrency_db():
+    """Thread-safe SQLite in-memory database with shared cache for concurrency testing"""
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+        echo=False
+    )
+    Base.metadata.create_all(bind=engine)
+    SessionFactory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    with SessionFactory() as session:
+        # Seed test user
+        user = User(
+            user_id="concurrent_user",
+            role="student",
+            full_name="Concurrent Tester",
+            email="concurrent@kletech.ac.in",
+            password_hash="hash"
+        )
+        session.add(user)
+
+        wt = WorkloadType(
+            type_code="mixed",
+            name="Mixed",
+            default_need_class=3,
+            max_time_limit_s=300,
+            max_cpu_milli=16000,
+            max_ram_mib=65536,
+            max_vram_mib=14745
+        )
+        session.add(wt)
+
+        # Seed capacity where only 4000 millicores CPU is allocatable
+        # Total: 5000, Reserved: 1000, Allocated: 0 -> Free = 4000
+        cpu = Resource(resource_id=1, kind="cpu", gpu_index=None, total=5000, reserved=1000, allocated=0)
+        # RAM: 50000, Reserved: 5000, Allocated: 0 -> Free = 45000
+        ram = Resource(resource_id=2, kind="ram", gpu_index=None, total=50000, reserved=5000, allocated=0)
+        # 1 GPU with total 10000, reserved 1000, allocated 0 -> Free = 9000
+        gpu = Resource(resource_id=3, kind="vram", gpu_index=0, total=10000, reserved=1000, allocated=0)
+
+        session.add_all([cpu, ram, gpu])
+        session.commit()
+
+    return SessionFactory
+
+def test_two_jobs_competing_for_last_cpu(concurrency_db):
+    """
+    Two threads attempt to allocate 3000 CPU millicores simultaneously when only 4000 is free.
+    Both cannot succeed (3000 + 3000 = 6000 > 4000). Exactly ONE must commit, and ONE must be refused.
+    Zero over-allocation permitted.
+    """
+    e3 = ResourceAllocationService()
+
+    # Pre-create two job rows
+    with concurrency_db() as s:
+        j1 = Job(job_id=201, user_id="concurrent_user", type_code="mixed", cpu_milli=3000, ram_mib=1024,
+                 vram_mib=0, time_limit_s=10, payload_path="p", need_class=3, state="queued")
+        j2 = Job(job_id=202, user_id="concurrent_user", type_code="mixed", cpu_milli=3000, ram_mib=1024,
+                 vram_mib=0, time_limit_s=10, payload_path="p", need_class=3, state="queued")
+        s.add_all([j1, j2])
+        s.commit()
+
+    barrier = threading.Barrier(2)
+
+    def worker_task(job_id: int):
+        with concurrency_db() as session:
+            barrier.wait() # Synchronize start of both threads
+            vector = ResourceVector(cpu_milli=3000, ram_mib=1024, vram_mib=0)
+            return e3.allocate(session, job_id, vector)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        f1 = executor.submit(worker_task, 201)
+        f2 = executor.submit(worker_task, 202)
+        r1 = f1.result()
+        r2 = f2.result()
+
+    outcomes = [r1.outcome, r2.outcome]
+    assert AllocationOutcome.COMMITTED in outcomes, "At least one job must succeed"
+    assert AllocationOutcome.REFUSED in outcomes, "Competing job must be refused due to insufficient capacity"
+    assert outcomes.count(AllocationOutcome.COMMITTED) == 1
+    assert outcomes.count(AllocationOutcome.REFUSED) == 1
+
+    # Verify zero over-allocation
+    with concurrency_db() as s:
+        cpu = s.query(Resource).filter(Resource.resource_id == 1).first()
+        # Exactly 3000 allocated
+        assert cpu.allocated == 3000
+        assert cpu.allocated <= (cpu.total - cpu.reserved)
+
+        # Verify audit records: 1 allocate, 1 refuse
+        audits = s.query(AllocationAudit).all()
+        actions = [a.action for a in audits]
+        assert "allocate" in actions
+        assert "refuse" in actions
+
+        recon = e3.reconcile_allocations(s)
+        assert recon["consistent"] is True
+
+def test_two_jobs_competing_for_same_gpu(concurrency_db):
+    """
+    Two threads request 5000 MiB VRAM when only 9000 MiB is free on the single GPU.
+    5000 + 5000 = 10000 > 9000. Exactly ONE must commit, and ONE must be refused.
+    """
+    e3 = ResourceAllocationService()
+
+    with concurrency_db() as s:
+        j1 = Job(job_id=301, user_id="concurrent_user", type_code="mixed", cpu_milli=1000, ram_mib=1024,
+                 vram_mib=5000, time_limit_s=10, payload_path="p", need_class=3, state="queued")
+        j2 = Job(job_id=302, user_id="concurrent_user", type_code="mixed", cpu_milli=1000, ram_mib=1024,
+                 vram_mib=5000, time_limit_s=10, payload_path="p", need_class=3, state="queued")
+        s.add_all([j1, j2])
+        s.commit()
+
+    barrier = threading.Barrier(2)
+
+    def worker_task(job_id: int):
+        with concurrency_db() as session:
+            barrier.wait()
+            vector = ResourceVector(cpu_milli=1000, ram_mib=1024, vram_mib=5000)
+            return e3.allocate(session, job_id, vector)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        f1 = executor.submit(worker_task, 301)
+        f2 = executor.submit(worker_task, 302)
+        r1 = f1.result()
+        r2 = f2.result()
+
+    outcomes = [r1.outcome, r2.outcome]
+    assert outcomes.count(AllocationOutcome.COMMITTED) == 1
+    assert outcomes.count(AllocationOutcome.REFUSED) == 1
+
+    with concurrency_db() as s:
+        gpu = s.query(Resource).filter(Resource.resource_id == 3).first()
+        # Allocated was 0 + 5000 = 5000 <= 9000
+        assert gpu.allocated == 5000
+        assert gpu.allocated <= (gpu.total - gpu.reserved)
+
+        recon = e3.reconcile_allocations(s)
+        assert recon["consistent"] is True
