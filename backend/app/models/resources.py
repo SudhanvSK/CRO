@@ -74,7 +74,7 @@ class Allocation(Base):
 
     __table_args__ = (
         CheckConstraint("status IN ('open', 'released')", name="chk_allocation_status"),
-        Index("idx_allocations_open_job", "job_id", unique=True, postgresql_where=(status == "open")),
+        Index("idx_allocations_open_job", "job_id", unique=True, postgresql_where=(status == "open"), sqlite_where=(status == "open")),
     )
 
     items: Mapped[List["AllocationItem"]] = relationship("AllocationItem", back_populates="allocation", cascade="all, delete-orphan")

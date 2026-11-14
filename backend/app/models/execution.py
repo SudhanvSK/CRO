@@ -97,7 +97,7 @@ class Attempt(Base):
     __table_args__ = (
         CheckConstraint("attempt_no BETWEEN 1 AND 3", name="chk_attempt_no_range"),
         UniqueConstraint("job_id", "attempt_no", name="uq_job_attempt_no"),
-        Index("idx_attempts_open_job", "job_id", unique=True, postgresql_where=(ended_at.is_(None))),
+        Index("idx_attempts_open_job", "job_id", unique=True, postgresql_where=(ended_at.is_(None)), sqlite_where=(ended_at.is_(None))),
     )
 
     job: Mapped["Job"] = relationship("Job", back_populates="attempts")
