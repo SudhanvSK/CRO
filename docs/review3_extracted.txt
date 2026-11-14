@@ -1,0 +1,537 @@
+# Extracted content from docs/review3.docx
+
+CHAPTER 4: SPRINT 1 STUDENT HANDBOOK
+
+Complete Solution Design & Selective Partial Implementation
+
+Combined handbook and student-entry templates  |  Hybrid SDLC: S2 to S3  |  Weeks 6 to 9  |  Gate 2 / Review 3
+
+4.1 Team and Engine Register
+
+Enter team information only here. In the remaining sections use Engine ID (E1, E2, ...), requirement ID and diagram reference. Do not re-enter names or team details.
+
+
+[TABLE START]
+| Field | Student entry |
+| Team number | 10 |
+| Theme | Theme 11: Concurrent Resource Orchestration and Transaction-Safe Monitoring |
+| Artefact | Computing Resource Allocation & Utilization Orchestration System |
+| Guide name | Dr. Vijayalakshmi M. |
+| Department | Computer Science & Engineering |
+| Repository link | Not applicable in Sprint 1 (design stage); the repository will be created with the first implementation. |
+[TABLE END]
+
+Team members
+
+
+[TABLE START]
+| Student | SRN / USN | Student name | Engine / main responsibility |
+| Student A | 01FE24BCS005 | Sagar Narasannavar | E3 Transaction-Safe Resource Allocation |
+| Student B | 01FE24BCS034 | Aniruddh Naik | E4 Job Monitoring & Recovery |
+| Student C | 01FE24BCS114 | Sudhanv Kulkarni | E2 Workload Scheduling |
+| Student D | 01FE24BCS120 | Abhishek Kuri | E1 Process Execution & Control |
+[TABLE END]
+
+Approved engines
+
+
+[TABLE START]
+| Engine ID | Approved engine name | Owner (A to E) | Main function |
+| E1 | Process Execution & Control Engine | D | Runs each allocated job in its own worker under CPU, memory and time limits; stops jobs on overrun, cancellation or worker loss; compiles, runs and judges code submissions. |
+| E2 | Workload Scheduling Engine | C | Validates requests, assigns Job IDs, maintains the queue and admits the next job that fits, by FCFS or priority by need. |
+| E3 | Transaction-Safe Resource Allocation Engine | A | Maintains the capacity table with the 10% reserve; allocates and releases resources as single row-locked transactions with audit records. |
+| E4 | Job Monitoring & Recovery Engine | B | Login and roles, state history, heartbeats, recovery, admission pause while the host is unhealthy, and the live dashboard. |
+| E5 | Not applicable |  | Four-member team; four engines (E1 to E4) approved at Gate 1. |
+[TABLE END]
+
+PART A: UNDERSTANDING AND EXECUTING SPRINT 1
+
+4.2 What is a Sprint?
+
+A sprint is a planned work period in which the team completes agreed technical work and shows evidence. Sprint 1 prepares the complete solution design and may start selected, ready-to-build parts of the software. A sprint is not an SDLC stage.
+
+
+[TABLE START]
+| Term | Meaning for students |
+| Engine | Technical part of the project owned by a student. |
+| Sprint goal | What the team must achieve. |
+| Sprint backlog | Tasks, owners and expected outputs. |
+| Evidence | Diagrams, simple design explanations and any tested early code. |
+| Gate | Faculty review of quality and readiness. |
+[TABLE END]
+
+4.3 How Sprint 1 Fits into the Hybrid SDLC
+
+S0 Problem Discovery and S1 Requirements Baseline, including Gates 0 and 1, are completed. Sprint 1 carries forward S2 and S3 activities. Gate 2 is the next formal review. Further implementation, validation, improvement and integration follow in later sprints.
+
+
+[TABLE START]
+| Status | Stage / Review | What it means |
+| Completed | S0 to S1 / Gates 0 to 1 | Use the approved problem, SRS, requirements and engines. |
+| Currently doing | Sprint 1 / S2 to S3 | Complete the solution design and begin selected partial implementation if ready. |
+| Next review | Gate 2 / Review 3 | Explain and defend design work and show any early code. |
+| Later | S4 to S7 | Broader implementation, testing, corrections, integration and closure. |
+[TABLE END]
+
+4.4 Sprint 1 Goal
+
+Convert approved requirements into a complete and consistent solution design for the entire project and every engine. Students may begin selected partial implementation where inputs, outputs and interfaces are clear. A fully working integrated application is not required at Gate 2.
+
+4.5 What Students Should Design
+
+Prepare the overall system architecture first. Then show how engines interact and prepare the internal architecture for each engine. Next, add database, sequence, state, activity, algorithms, interface, security and testing designs only where relevant to the chosen project.
+
+
+[TABLE START]
+| Order | Student output | Expected? |
+| 1 | Overall System Architecture Diagram | Every team |
+| 2 | Engine Interaction / Dependency Diagram | Every team |
+| 3 | Engine-wise Architecture Diagram | Every approved engine |
+| 4 | End-to-End Sequence Diagram | At least one |
+| 5 | Database ER Diagram and main tables | If persistent data is used |
+| 6 | State / Activity Diagram | If meaningful states or workflows exist |
+| 7 | Algorithm / Data Structure, interface, security and error decisions | Where applicable |
+| 8 | Early working component with a simple check | Optional; if ready |
+[TABLE END]
+
+4.6 Which Engine Should Start First?
+
+Begin design for all engines in parallel where possible. Select implementation order based on real dependencies: an engine that produces data or a service needed by another may need to be built first. No student should remain idle while waiting for another engine.
+
+4.7 Week-wise Work and Student Expectations
+
+Use the continuing academic week numbers. Each student should explain the technical work of the assigned engine and maintain dated evidence.
+
+
+[TABLE START]
+| Week | Student work | Expected result |
+| Week 6 | Sprint backlog; overall architecture; engine interaction diagram; identify implementation candidates. | Team can explain the complete system and engine relationships. |
+| Week 7 | Engine-wise diagrams; sequence diagrams; start relevant database/state/workflow design; optionally begin selected code. | Each student can explain engine inputs, outputs and internal operation. |
+| Week 8 | Complete remaining applicable designs; algorithms, APIs, security and tests; continue/check any selected early code. | Complete design for each engine; early code has evidence if undertaken. |
+| Week 9 | Submit diagrams and concise design notes; defend each engine at Gate 2; show code/tests only if available. | Pass / Revise / Resubmit decision. |
+[TABLE END]
+
+4.8 Selective Partial Implementation
+
+A student may implement a small, stable part such as an algorithm, database table, API stub or validation rule. Show what works, one simple test, and a Git commit or file reference. Early implementation must follow the design, not replace it.
+
+4.9 Gate 2 Preparation and Assessment
+
+Gate 2 checks whether the proposed solution and every engine are sufficiently designed to continue implementation. Every student must explain the engine independently. The assessment remains 20 raw marks, scaled to 10 ISA marks.
+
+
+[TABLE START]
+| Assessment area | PI | Marks |
+| System Architecture and Engine Decomposition | 12.1.1 | 5 |
+| Data/State, Interface and Detailed Design | 3.2.3 | 5 |
+| Algorithm, Data Structure and Technical Mechanism Selection | 3.2.2 | 5 |
+| Design Modelling, Tool Usage and Traceability | 5.2.1 | 5 |
+[TABLE END]
+
+Before Gate 2: all required diagrams should be present, any non-applicable design should have a brief reason, and diagrams should not contradict one another.
+
+PART B: SIMPLE STUDENT EVIDENCE TEMPLATES
+
+Fill student/team information only in Section 4.1. Work through these templates in the order shown. For each diagram, paste a readable image in the provided space, or insert a larger image as needed. Add rows only when necessary. Skip items that do not apply and state a short reason.
+
+4.10 Sprint Plan and Backlog
+
+Write only the essential tasks and who will do them.
+
+The remaining course work is planned as three sprints; this document covers Sprint 1.
+
+
+[TABLE START]
+| Sprint | Weeks and stage | Goal | Done when |
+| Sprint 1 | Weeks 6 to 9; S2 and S3; ends at Gate 2 | Complete design of the whole system and of every engine, frozen with the guide; one small part started if approved (proposed: E3) | Every diagram in Sections 4.11 to 4.19 present and consistent; each owner explains their engine |
+| Sprint 2 | After Gate 2 (proposed Weeks 10 to 12); S4 | Build each engine against the frozen interfaces with unit tests: E3 first, E2 and E1 in parallel on stubs, then the E4 API, login and pages | Each engine passes its own tests; one job runs from submission to release |
+| Sprint 3 | Proposed Weeks 13 to 15; S5 to S7 | Integration, failure handling and recovery; runs V1, B1, B2, F1, F2 and R1 on the demo machine; corrections and final report | Mandatory requirements pass their acceptance tests; measured KPIs compared with the NFR targets |
+[TABLE END]
+
+Sprint 1 backlog
+
+
+[TABLE START]
+| Task | Engine ID / Owner | Output / Completion check |
+| Draw the high-level three-layer architecture | All (A to D) | Overall System Architecture Diagram approved by the guide before detailed design |
+| Agree every message between engines: name, data and owner | All | Engine Interaction Diagram and the API table in Section 4.19; no engine writes another engine's table |
+| Freeze the design with the guide and record each decision with its reason | All | Design decisions and their reasons recorded in Annex A |
+| Schema, ER diagram, normalization to 3NF and BCNF | E3 / A, each owner for their tables | ER Diagram, table list and normalization steps |
+| Allocation and release transactions; concurrency test design | E3 / A | Pseudocode in Section 4.18; test: two requests for the last unit, exactly one commits |
+| Validation rules, queue structures, FCFS and priority-by-need algorithm | E2 / C | E2 Engine Architecture Diagram, E2 Selection Algorithm Flowchart and the E2 pseudocode |
+| Worker lifecycle, sandbox limits, timeout, stop and confirm, code evaluation | E1 / D | E1 Engine Architecture Diagram; limits per workload type; timeout and memory tests |
+| Login and roles, state model, heartbeat and recovery, wireframes, REST and WebSocket API | E4 / B | E4 Engine Architecture Diagram, State Diagram and Wireframes; API list reviewed by all owners |
+| Sequence and activity diagrams for the lab-exam scenario | All (each owner checks their part) | End-to-End Sequence Diagram and Activity Diagram match the Engine Interaction Diagram message by message |
+| Requirement mapping, test plan and Gate 2 preparation | All | Requirements mapping in Section 4.22 covers every FR and NFR; each owner explains their engine and one other |
+[TABLE END]
+
+Which engine starts first
+
+
+[TABLE START]
+| Engine ID | Start first / parallel? | Why? |
+| E3 | Start first (Weeks 6 and 7) | Every other engine depends on its schema and its allocate and release calls; it is also the proposed part for early implementation. |
+| E4 | State model first, the rest in parallel | All engines report states through E4's state tracker, so the states and allowed transitions are fixed in Week 6; login, recovery and pages follow in parallel. |
+| E2 | Parallel | Designed and unit-tested against a stub of E3's snapshot and allocate calls. |
+| E1 | Parallel | Sandbox, limits and code evaluation can be built and tested alone with a stub allocated job; joins E3 for the release in Sprint 2. |
+[TABLE END]
+
+4.11 Overall System Architecture
+
+Show actors, the main parts/engines, data storage and links between them. Do this before describing any engine internally.
+
+Overall System Architecture Diagram
+
+
+[TABLE START]
+| Overall System Architecture Diagram: three layers with one block per engine; engine colours as in the ER Diagram; main job flow only (all messages are listed in Section 4.12) |
+[TABLE END]
+
+
+[TABLE START]
+| Main part / engine | What it does |
+| Upper layer: web pages (login, submit job, my jobs and results, live monitor, admin console) | What the users see: HTML, CSS and JavaScript pages. Every request goes to the API gateway in E4 (REST over HTTPS); live updates come back from E4 over a WebSocket. Built by E4. |
+| Upper layer: automated workload source | A script that submits the test and benchmark jobs (V1, B1, B2, F1) through the same API as a user. |
+| Middle layer: E4 Job Monitoring & Recovery | Entry point of the server: API gateway, login and roles. Records every state change, watches heartbeats, recovers lost jobs (stop, confirm, release, then requeue), pauses admission while the host is unhealthy and pushes the live updates. |
+| Middle layer: E2 Workload Scheduling | Validates each request and assigns the Job ID; maintains the queue and, every 0.5 s, admits the next job that fits, by FCFS or priority by need. |
+| Middle layer: E3 Transaction-Safe Resource Allocation | Maintains the capacity table with the 10% reserve; allocates and releases CPU, RAM and GPU memory, each as one row-locked transaction with an audit record; notifies E2 when capacity changes. |
+| Middle layer: E1 Process Execution & Control | Runs each allocated job in its own sandboxed worker under CPU, memory and time limits; stops jobs on overrun, cancellation or worker loss; compiles code and judges it on the test cases; requests the release from E3 at the end. |
+| Back-end layer: PostgreSQL database | Single source of truth in one database. Each engine writes only its own tables: E4 users, login_sessions, job_state_history, worker_liveness; E2 jobs, workload_types, lab_sessions; E3 resources, allocations, allocation_items, allocation_audit; E1 attempts, problems, test_cases, test_results. |
+| Back-end layer: job file store | Source code, test cases, outputs and logs, stored once on disk and used by reference; the sandbox receives the job folder read only and writes only its output folder. |
+| Back-end layer: execution host | The shared server in the benchmark configuration of S0 (32 vCPU, 128 GB RAM, 2 GPUs of 16 GB). E1 starts one worker per job in a sandbox container; the Linux kernel enforces its limits with cgroups v2. |
+[TABLE END]
+
+4.12 Engine Interaction and Dependencies
+
+Show which engine communicates with which other engine and what information is exchanged.
+
+Engine Interaction Diagram
+
+
+[TABLE START]
+| Engine Interaction Diagram: messages between the engines; the numbers match the table below |
+[TABLE END]
+
+
+[TABLE START]
+| From engine | To engine | Data / message exchanged |
+| Users (pages) | E4 | 1: login, submit, cancel, view (REST over HTTPS, JSON) |
+| E4 | E2 | 2: authenticated workload request: user, role, resource vector, time limit, workload type, lab session, file reference |
+| E3 | E2 | 3: capacity snapshot: free CPU millicores, RAM MiB and VRAM MiB per GPU |
+| E2 | E3 | 4: admit(Job ID, resource vector) |
+| E3 | E1 | 5: allocated job: Job ID, allocation ID, limits, GPU device, file reference. If refused (rollback), the job stays queued in E2 |
+| E1 | E4 | 6: heartbeat every 2 s per running job; state events (running, completed, failed with reason, cancelled); verdicts |
+| E1 | E3 | 7: terminal event: release(Job ID) |
+| E3 | E2 | 8: capacity changed, after every release; starts an admission cycle |
+| E4 | E1 | 9: stop(Job ID) when the worker is lost, or cancel(Job ID) of an allocated or running job; E1 answers stopped, confirmed |
+| E4 | E3 | 10: release(Job ID), only after E1 has confirmed the stop |
+| E4 | E2 | 11: requeue(Job ID) after the release (at most 2 retries); cancel of a queued job; pause or resume admission |
+| E4 | Users (pages) | 12: live job and resource state over WebSocket, within 2 s |
+| Every engine | PostgreSQL | Each state change is written with its history row in one transaction; an engine writes only its own tables |
+[TABLE END]
+
+4.13 Engine-wise Architecture
+
+Prepare this once per approved engine. Show the parts inside the engine, its inputs, outputs and main operations.
+
+
+[TABLE START]
+| Engine ID | Main responsibility | Inputs | Outputs |
+| E1 | Run each allocated job in its own worker under CPU, memory and time limits; stop and confirm; judge code. | Allocated job from E3 (Job ID, allocation, limits, file reference); stop or cancel from E4; heartbeat and exit status from the worker; code and test cases from the file store. | Sandbox start and stop; heartbeats, state events and verdicts to E4; terminal event (release request) to E3; stopped, confirmed to E4. |
+| E2 | Validate, assign Job IDs, queue, and admit the next job by the active policy when it fits. | Workload request, cancel of a queued job, requeue, and pause or resume, all from E4; snapshot and capacity changed from E3. | Job ID and queued, or the field error, to E4; admit(Job ID, vector) to E3; states queued and admitted. |
+| E3 | Maintain the capacity; allocate and release atomically with row locks, the 10% reserve and audit records. | Snapshot request and admit from E2; release from E1 (job ended) or from E4 (worker lost, stop confirmed). | Free capacity to E2; allocated job to E1 or refused to E2; capacity changed to E2; states allocated and released; audit records. |
+| E4 | Login and roles; state tracking; heartbeat watch; recovery; host health; live dashboard. | Requests from the pages; state events from E1, E2, E3; heartbeats through E1; host free memory and backend status. | Submit and queued cancels to E2, other cancels to E1, or a denial with reason; stop to E1, release to E3, requeue and pause to E2; live updates to the pages. |
+[TABLE END]
+
+Engine-wise Architecture Diagrams
+
+
+[TABLE START]
+| E1 Engine Architecture Diagram: Process Execution & Control Engine |
+[TABLE END]
+
+
+[TABLE START]
+| E2 Engine Architecture Diagram: Workload Scheduling Engine |
+[TABLE END]
+
+
+[TABLE START]
+| E3 Engine Architecture Diagram: Transaction-Safe Resource Allocation Engine (its tables, keys and normalization are given in Section 4.15) |
+[TABLE END]
+
+
+[TABLE START]
+| E4 Engine Architecture Diagram: Job Monitoring & Recovery Engine |
+[TABLE END]
+
+4.14 Sequence Diagram
+
+Show the order of messages or actions for one main system use case. Include at least one end-to-end sequence.
+
+End-to-End Sequence Diagram
+
+
+[TABLE START]
+| End-to-End Sequence Diagram, Part 1: one lab-exam job from submission through admission and allocation to its run |
+[TABLE END]
+
+
+[TABLE START]
+| End-to-End Sequence Diagram, Part 2: completion and release, and the same job when the time limit is reached, the worker is lost or the student cancels |
+[TABLE END]
+
+
+[TABLE START]
+| Use case / scenario | Main interaction | If something fails |
+| Lab exam open: a student submits a C program (1 vCPU, 512 MiB, 5 s). UC10, UC01, UC02, UC03 | Steps 1 to 10: E4 checks the token and the role; E2 validates, stores job 1042 as queued with need class 1 and answers 201; in the next 0.5 s cycle E2 reads the snapshot, picks the job and calls allocate; E3 locks the rows, re-checks the 90% limit and commits. | Invalid field: 400 with the field name, no job. No login or wrong role: 401 or 403. No free capacity: the job waits. Capacity taken first by another job: rollback, the job keeps its place (steps 9 and 10). |
+| The job runs and is judged. UC05, UC06, UC04, UC08 | Steps 11 to 23: E3 hands the job to E1; E1 starts the sandbox with 1 vCPU, 512 MiB and no network; heartbeat every 2 s; compile and 10 test cases; outputs compared outside the sandbox; verdicts stored; E1 requests the release from E3; E3 returns the capacity and wakes E2; the dashboard shows Accepted within 2 s. | Compile error, wrong answer or runtime error of a code job: stored as the verdict, and the job still completes. Time limit: SIGTERM, then SIGKILL, failed: timeout, release (steps 24 to 28). Memory limit: the kernel stops the job, failed: memory limit, release. |
+| The worker is lost, or the student cancels. UC09, UC07 | Steps 29 to 41: no heartbeat for 6 s, E4 marks the worker lost, asks E1 to stop and waits for the confirmation; then E3 releases and E2 requeues with the same arrival time (retry 1 of 2). A cancel goes from E4 to E1, which stops the job; then E3 releases. | E1 cannot confirm the stop: the allocation stays held and the job is not requeued, so capacity is never given twice. A late heartbeat from a lost worker is ignored. After 2 retries the job ends as failed. |
+[TABLE END]
+
+4.15 Database Design
+
+Complete only if the project stores structured data. Draw an ER diagram and list the important tables and fields.
+
+Entity Relationship (ER) Diagram
+
+
+[TABLE START]
+| Entity Relationship (ER) Diagram: crow's foot notation; the colour shows the engine that owns each table |
+[TABLE END]
+
+
+[TABLE START]
+| Table / entity | Key fields | Relation / purpose |
+| users (E4) | PK user_id; role; password_hash | One row per student, faculty member or administrator. Submits jobs; faculty also own lab sessions and problems. |
+| login_sessions (E4) | PK token_hash; FK user_id; expires_at | Active logins; the token is stored only as a hash. |
+| lab_sessions (E2) | PK lab_session_id; FK faculty_id; kind (exam, lab); opens_at, closes_at | Gives a job its need class: an open exam session means class 1. |
+| workload_types (E2) | PK type_code; default_need_class; max_time_limit_s | The five workload types and their limits. |
+| jobs (E2) | PK job_id; FK user_id, type_code, lab_session_id, problem_id; cpu_milli, ram_mib, vram_mib; time_limit_s; need_class; state; retry_count | One row per request. Queue order is (need_class, submitted_at, job_id). |
+| job_state_history (E4) | PK event_id; FK job_id; from_state, to_state; reason, actor, at | Append only: one row per transition, written by the state-tracker trigger. |
+| resources (E3) | PK resource_id; kind; gpu_index; total, reserved, allocated | One row each for the CPU pool, the RAM pool and every GPU. CHECK: allocated between 0 and total minus reserved. |
+| allocations (E3) | PK allocation_id; FK job_id; status (open, released) | At most one open allocation per job (partial unique index). |
+| allocation_items (E3) | PK (allocation_id, resource_id); amount | How much of each resource one allocation holds. |
+| allocation_audit (E3) | PK audit_id; FK job_id, allocation_id; action, outcome, at | Append-only record of every allocate, refuse and release. |
+| attempts (E1) | PK attempt_id; FK job_id; attempt_no (1 to 3); sandbox_name; end_reason; verdict | One row per execution attempt; at most one open attempt per job. |
+| worker_liveness (E4) | PK and FK attempt_id; last_beat_at; status | Last heartbeat of each running attempt; lost after 6 s. |
+| problems (E1) | PK problem_id; FK created_by; title; time_limit_ms | Code-evaluation problems set by faculty. |
+| test_cases (E1) | PK (problem_id, case_no); input_path, expected_path | Test data kept as files; expected outputs never enter the sandbox. |
+| test_results (E1) | PK (attempt_id, case_no); verdict, time_ms | Verdict of each test case for one attempt. |
+[TABLE END]
+
+Normalization steps
+
+
+[TABLE START]
+| Step | What was wrong | What we did | Result in our schema |
+| UNF | One job record held the user's name and role, the request, a list of state changes, the resources held and the test verdicts. | Starting point. | Repeating groups and mixed facts in one record. |
+| 1NF | Repeating groups (states, resources, verdicts) and a multi-valued field such as "1 vCPU, 512 MB". | One row per value in its own table; the resource vector split into atomic integer columns. | job_state_history, allocation_items, test_results; jobs.cpu_milli, ram_mib, vram_mib |
+| 2NF | Partial dependencies on composite keys: resource kind and total depend on resource_id alone; the expected output depends on (problem, case), not on the attempt. | Moved each attribute to the table of the key part it depends on. | resources; test_cases |
+| 3NF | Transitive dependencies: user name and role depend on user_id, not job_id; default need class on the workload type; session kind on the lab session. | Moved them into their own tables. | users, workload_types, lab_sessions |
+| BCNF | Checked every functional dependency: each determinant is a candidate key. | No further split needed. | All 15 tables in BCNF |
+| Kept on purpose | resources.allocated equals the sum of the open allocation_items; jobs.need_class is fixed at submission. | allocated is the row that is locked and checked in one step; need_class must not change if the session closes later. The invariant query checks allocated after every test (NFR05). | resources.allocated, jobs.need_class |
+[TABLE END]
+
+Constraints: CHECK (0 ≤ allocated ≤ total − reserved) on resources; partial unique indexes allow one open allocation and one open attempt per job; foreign keys ON DELETE RESTRICT; amounts are integers (millicores, MiB); the state-tracker trigger rejects any transition that the State Diagram (Section 4.16) does not allow.
+
+4.16 State Diagram
+
+Complete if objects or processes have states such as Pending, Approved or Rejected.
+
+State Diagram
+
+
+[TABLE START]
+| State Diagram: job states; each transition is made by the engine named on it |
+[TABLE END]
+
+
+[TABLE START]
+| State | Event / action | Next state |
+| (start) | Request valid, Job ID assigned (E2) | queued |
+| queued | Picked by the active policy and it fits (E2) | admitted |
+| queued | Cancelled while queued; E2 removes it | cancelled |
+| admitted | Allocation committed (E3) | allocated |
+| admitted | Refused: capacity taken first, rollback (E3) | queued, same place |
+| allocated | Worker started under limits (E1) | running |
+| allocated | Cancelled before start (E1) | cancelled |
+| running | Ends within its limits (E1) | completed |
+| running | Time limit, memory limit, crash, or no heartbeat for 6 s (E1, E4) | failed |
+| running | Owner or administrator cancels; processes stopped and confirmed (E1) | cancelled |
+| completed, failed | Release committed (E3); for failed, only after the stop is confirmed | released |
+| cancelled | Release committed if resources were held (E3) | released, or end if nothing was held |
+| released | The worker was lost and the job has fewer than 2 requeues (E4, then E2) | queued |
+| released | Any other case | end (final) |
+[TABLE END]
+
+4.17 Activity / Workflow Diagram
+
+Complete if important work follows decisions, branches, loops or multiple steps.
+
+Activity / Workflow Diagram
+
+
+[TABLE START]
+| Activity Diagram: workflow of one job with its decisions, one swimlane per engine (A and B are connectors) |
+[TABLE END]
+
+
+[TABLE START]
+| Main step | Decision / alternate path |
+| Log in and submit (pages, E4) | Not logged in or role not allowed: refused with 401 or 403. |
+| Validate every field, assign the Job ID, store as queued (E2) | A missing or out-of-range field: rejected with the field name; no job is created. |
+| Wait for the admission cycle (E2) | Runs every 0.5 s and at once after a release; nothing is admitted while E4 has paused admission. |
+| Can the job be admitted now? (E2) | Not its turn under the policy, or it does not fit the free capacity: it keeps waiting in its place. |
+| Lock the capacity rows and re-check (E3) | Another job took the capacity first: rollback, audit refused, the job keeps its place. |
+| Run the job in a sandbox under its limits (E1) | Time or memory limit, or a cancel: stop every process, confirm, then failed or cancelled. |
+| Watch the heartbeats (E4) | No heartbeat for 6 s: worker lost; stop request to E1 (connector B). |
+| Release in one transaction (E3), then decide (E4) | Worker lost and fewer than 2 requeues: E2 requeues it with the same arrival time (connector A). Otherwise the dashboard shows the final state. |
+[TABLE END]
+
+4.18 Algorithm and Data Structure
+
+For each engine that uses a significant algorithm, briefly show the steps and why the method is suitable.
+
+
+[TABLE START]
+| Engine ID | Algorithm / data structure | Why selected |
+| E2 | FIFO list for FCFS; binary min-heap keyed (need class, arrival time, Job ID) for priority by need; hash map from Job ID to the queue entry; greedy first-fit with a 60 s no-overtaking guard. | The FIFO list keeps strict arrival order for FCFS, and the heap orders jobs by need class for the second policy (FR01). The heap gives the next job in O(log n) per insert or remove instead of sorting the queue in every cycle (O(n log n)); the hash map gives O(1) cancel and requeue; the 60 s guard prevents starvation. In the S1 dry run of the saturation benchmark B2, mean CPU use while jobs waited rose from 82% under FCFS to 95% under priority by need. |
+| E3 | ACID transaction with row-level locks (SELECT ... FOR UPDATE) taken in resource_id order; re-check inside the lock; CHECK constraint as a backstop; idempotent release keyed by the open allocation; best-fit GPU placement. | Locks serialize only the requests that compete for the same rows (FR05); a fixed lock order prevents deadlock; the re-check makes a stale snapshot harmless; the constraint makes over-allocation impossible even if code is wrong (NFR06); a second release changes nothing (NFR05, NFR07). |
+| E1 | One worker process per job (fork and exec); sandbox container with cgroup v2 limits (cpu.max, memory.max with swap off, pids.max) and no network; wall-clock timer with SIGTERM, then SIGKILL after 2 s; outputs compared outside the sandbox. | The kernel enforces CPU and memory limits, so a job never gets more than it was given (FR08); the timer guarantees termination (NFR10); comparing outside the sandbox keeps expected outputs secret (FR09, NFR03). |
+| E4 | Liveness table with the last-beat time of each attempt and a sweep every 1 s (lost after 3 missed beats, 6 s); state machine stored as a transition table and enforced by a trigger; retry counter; events ordered by time stamp. | A sweep over a few dozen workers is O(n) and simple; three missed beats avoid false alarms from one late beat and still meet detection plus requeue within 10 s (FR12, NFR08); the transition table blocks illegal changes (FR11, NFR05). |
+[TABLE END]
+
+Algorithm Flowchart / Pseudocode Image
+
+
+[TABLE START]
+| E2 Selection Algorithm Flowchart: one admission cycle |
+[TABLE END]
+
+Pseudocode
+
+
+[TABLE START]
+| E2 select_next() runs every 0.5 s and on "capacity changed" if admission_paused: return free = E3.snapshot() if policy == FCFS: job = fifo.head() if job and fits(job, free): admit(job) # otherwise the head waits else: # priority by need oldest = fifo.head() candidates = [oldest] if now - oldest.arrival >= 60 s else heap.in_order() job = first c in candidates with fits(c, free) if job: admit(job) admit(job): if E3.allocate(job.id, job.vector) == COMMITTED: fifo.remove(job); heap.remove(job); index.pop(job.id) E3 allocate(job, v) BEGIN rows = SELECT * FROM resources WHERE resource_id IN needed(v) ORDER BY resource_id FOR UPDATE # fixed order: no deadlock if any row: allocated + need > total - reserved: ROLLBACK; audit(job, 'refused'); return REFUSED gpu = best_fit_gpu(rows, v.vram) # least free VRAM that fits UPDATE resources SET allocated = allocated + need INSERT allocations(job, 'open'), allocation_items(...) INSERT allocation_audit(job, 'allocate') UPDATE jobs SET state = 'allocated' # trigger checks the transition COMMIT; return COMMITTED release(job) BEGIN a = SELECT * FROM allocations WHERE job_id = job AND status = 'open' FOR UPDATE if a is none: COMMIT; return ALREADY_RELEASED # a repeat changes nothing lock its resource rows in id order UPDATE resources SET allocated = allocated - amount UPDATE allocations SET status = 'released'; audit(job, 'release'); state 'released' COMMIT; notify E2 "capacity changed" E4 every 1 s: for w in worker_liveness where status = 'alive' and now - w.last_beat_at > 6 s: mark w lost (once); recover(w.job) recover(job): E1.stop_and_confirm(job) # waits until no process of the job is left E3.release(job) # only after the stop is confirmed if job.retry_count < 2: E2.requeue(job) else: final state failed E1 run(job) start sandbox: cpus = c, memory = m, swap off, pids limit 64, no network, read-only root at the deadline: SIGTERM; after 2 s SIGKILL => failed: timeout exit 137 and the kernel reports OOM => failed: memory limit |
+[TABLE END]
+
+4.19 API / Data Exchange
+
+Complete when engines exchange requests, messages or data. Write the basic input and output format.
+
+
+[TABLE START]
+| From / to engine | Request / data input | Response / result |
+| Pages to E4 | POST /api/auth/login {password} | 200 {token, role}; 401 login failed |
+| Pages to E4 to E2 | GET /api/problems; POST /api/jobs {workload_type, problem_id, lab_session_id, cpu_millicores, ram_mib, vram_mib, time_limit_s, source file} | 201 {job_id, state "queued", need_class}; 400 {field, error}; 401 or 403 |
+| Pages to E4 | GET /api/jobs?owner=me; GET /api/jobs/{id} | 200 job list, or one job with its state history and verdicts; 403 another student's job; 404 unknown |
+| Pages to E4, then E2 or E1 | POST /api/jobs/{id}/cancel (E2 removes a queued job; E1 stops an allocated or running one) | 202 {state "cancelling"}; 409 already finished; 403 not the owner |
+| Pages to E4 | GET /api/resources; GET /api/queue; PUT /api/admin/policy {policy: fcfs or need} (administrator only) | 200 capacity per resource and the queue; policy changed; 403 for other roles |
+| E4 to pages (WebSocket) | /ws/events, opened after login | push {type "job_state", job_id, state, at} and {type "capacity", ...} within 2 s |
+| E2 to E3 | snapshot(); allocate(job_id, {cpu_milli, ram_mib, vram_mib}) | free amount per resource; COMMITTED {allocation_id, gpu} or REFUSED {reason} |
+| E3 to E1 | dispatch(job_id, allocation_id, limits {cpu_milli, ram_mib, gpu, time_limit_s}, file_ref) | {attempt_id}; worker started within 2 s |
+| E1 to E4 | heartbeat(attempt_id, at) every 2 s; state(job_id, state, reason, exit_code, verdict) | recorded; a heartbeat that arrives after the worker is marked lost is ignored |
+| E1 or E4 to E3 | release(job_id) | RELEASED, or ALREADY_RELEASED with no change |
+| E4 to E1 and E2 | stop(job_id); requeue(job_id); pause_admission(reason), resume_admission() | stopped and confirmed; queued with its retry count, or failed after 2 retries; admission paused or resumed |
+[TABLE END]
+
+Engine-to-engine calls are function calls inside the one server process; each call that changes state commits its own transaction, so a crash never leaves half a hand-over. Only the pages and the workload script use HTTP and WebSocket.
+
+API Flow / Sample Request and Response
+
+
+[TABLE START]
+| Wireframes: the four main pages and the API that each page calls |
+[TABLE END]
+
+Sample request and response
+
+
+[TABLE START]
+| POST /api/jobs Authorization: Bearer <token>{ "workload_type": "code_eval", "problem_id": 12, "lab_session_id": 7, "cpu_millicores": 1000, "ram_mib": 512, "vram_mib": 0, "time_limit_s": 5, "source": "prog.c" } 201 Created { "job_id": 1042, "state": "queued", "need_class": 1 }400 Bad Request { "field": "ram_mib", "error": "must be 64 to 117964 (allocatable maximum)" } WebSocket /ws/events push{ "type": "job_state", "job_id": 1042, "state": "completed", "verdict": "Accepted 10/10" } |
+[TABLE END]
+
+4.20 Security, Errors and Testing
+
+Show important permissions, validation and error responses. Explain how you will check the design.
+
+
+[TABLE START]
+| Area | Simple student explanation |
+| Who can access or change important data? | Every API call needs a valid session token; passwords are stored only as salted bcrypt hashes (FR15).A student submits, views and cancels only their own jobs; faculty manage their lab sessions and problems and see all jobs; administrators also change the capacity profile and the policy (FR10, FR15).Each engine writes only its own tables; capacity and allocations change only inside E3's transactions, and the application's database role cannot update them directly.Job code runs as an unprivileged user in a sandbox with no network, a read-only root file system and no extra capabilities, so it cannot reach the database or other jobs. |
+| What happens for invalid input or a failed request? | 400 with the field name and nothing stored (FR02); 401 or 403 for login or role; 404 for an unknown job; 409 for a cancel of a finished job.An allocation conflict rolls back completely and the job keeps its place. A time or memory limit stops the job and records the reason.A lost worker is stopped and confirmed before release and requeue (at most 2 retries). An illegal state change is rejected by the trigger and logged.After a restart every job is reconciled before admission resumes (FR14); admission pauses while the host is short of memory (FR04). |
+| Is copying of large data necessary, and who owns it? | No. Code, test cases and outputs are stored once in the job file store and used by path; the sandbox receives the job folder read only and writes only its output folder; expected outputs stay outside the sandbox; the pages receive small JSON summaries, not files.The submitter owns the code and its results. E1 owns the files and logs, E2 the job records, E3 the capacity and allocations, and E4 the users and state history. |
+| How will you test the main functions? | Unit tests per engine (pytest). E2: arrival order under FCFS and need order under the second policy (FR01); validation batch V1 of 1,000 requests (FR02, NFR03).E3: two requests for the last unit, 100 runs, exactly one commit (FR05); a forced failure between update and audit leaves nothing (FR05, FR06); a repeated release changes nothing (FR13).E1: a 30 s job with a 5 s limit (FR08, NFR10); a job using twice its memory (FR08); reference set R1 of 20 programs (FR09, NFR03). E4: a killed worker is marked lost between 6 and 7 s (FR12) and requeued within 10 s (FR14, NFR08); every role against every action (FR15).System runs from S1: B1, B2 under both policies, F1 and F2, with the invariant query after each run (NFR05, NFR06, NFR07). |
+[TABLE END]
+
+4.21 Selected Partial Implementation
+
+Optional. Record only the part actually started and tested.
+
+
+[TABLE START]
+| Engine ID | Part started | What works / what is pending | Test / Git reference |
+| E3 (proposed) | Not started. Proposed part: the tables resources, allocations, allocation_items and allocation_audit, with the allocate and release transactions (Sections 4.15 and 4.18). | Pending. The design and its test are complete; implementation starts once approved. | Planned test test_e3_allocation.py: two requests for the last free unit, 100 runs, exactly one commit; a repeated release changes nothing. |
+| E4 (optional) | Not started. Proposed part: static pages built from the Wireframes in Section 4.19. | Pending. | Not applicable. |
+| E1, E2 | Design only in Sprint 1; implementation in Sprint 2. | Not applicable in Sprint 1. | Not applicable. |
+[TABLE END]
+
+Optional Screenshot of Working Component
+
+
+[TABLE START]
+| No working component has been implemented in Sprint 1. |
+[TABLE END]
+
+4.22 Requirements Mapping and Gate 2 Checklist
+
+Show which design covers each key requirement and confirm the evidence before review.
+
+
+[TABLE START]
+| Requirement ID | Related engine / design diagram |
+| FR02; NFR03 | E2: request validator and job registry (E2 Engine Architecture Diagram); POST /api/jobs (Section 4.19); activity step 2 (Activity Diagram); jobs table (ER Diagram) |
+| FR01, FR03; NFR01, NFR04 | E2: queue structures and selection algorithm (Section 4.18, E2 Selection Algorithm Flowchart); sequence steps 5 to 8 (End-to-End Sequence Diagram) |
+| FR05, FR06, FR13; NFR05, NFR06, NFR07 | E3: E3 Engine Architecture Diagram; ER Diagram and constraints; allocate and release pseudocode (Section 4.18); sequence steps 8 to 10 and 20 to 22 |
+| FR07, FR08, FR10; NFR02, NFR10 | E1: E1 Engine Architecture Diagram; states running, failed and cancelled (State Diagram); activity step 6 (Activity Diagram); sequence part 2 |
+| FR09; NFR03 | E1: code-evaluation runner (E1 Engine Architecture Diagram); problems, test_cases and test_results (ER Diagram); sequence steps 17 and 18 |
+| FR11, FR15; NFR05, NFR09 | E4: state tracker and trigger (E4 Engine Architecture Diagram, State Diagram); Wireframes and API (Section 4.19); users and job_state_history (ER Diagram) |
+| FR04, FR12, FR14; NFR08 | E4 with E1, E2 and E3: heartbeat monitor, recovery coordinator and host-health guard (E4 Engine Architecture Diagram); sweep pseudocode (Section 4.18); sequence steps 29 to 36; activity connectors A and B |
+| All 15 FRs and 10 NFRs | IDs and wording as in the approved S1 requirements baseline (FR01 to FR15, NFR01 to NFR10). Every ID appears in at least one row above. |
+[TABLE END]
+
+
+[TABLE START]
+| Gate 2 check | Yes / No / N/A |
+| Overall architecture and engine-wise architecture included | Yes: Overall System Architecture Diagram (three layers, one block per engine) and the E1 to E4 Engine Architecture Diagrams. |
+| End-to-end sequence diagram included | Yes: End-to-End Sequence Diagram, one scenario in two parts. |
+| Database / state / activity diagrams added wherever needed | Yes: ER Diagram with the normalization steps, State Diagram and Activity Diagram. |
+| Algorithms, interfaces and security explained where relevant | Yes: Section 4.18 (flowchart and pseudocode), Section 4.19 (API and Wireframes) and Section 4.20. |
+| Any early implementation matches design | N/A: no part has been implemented yet; the proposed E3 part follows Sections 4.15 and 4.18. |
+| Every student can explain assigned engine | Yes: each owner explains their own engine and one other engine. |
+[TABLE END]
+
+Annex A: Design Decisions and Justification
+
+Each design decision is listed with the alternative considered and the reason for the choice.
+
+
+[TABLE START]
+| Decision | Alternative considered | Reason |
+| Three layers: pages; one application server; database and execution host | Two tiers (pages talk to the database); one service per engine | Clear separation of concerns; one server keeps every transaction local; separate services would add network failures on a single host. |
+| High-level diagram: one block per engine; no box holds parts of two engines | Layers drawn by function, with parts of different engines mixed in one grid | Guide's review of the high-level architecture: engines must not be mixed. Each owner can point to their engine in every figure, and each engine's tables keep the colour used in the ER Diagram. |
+| Engines as modules of one server process | Four separate programs | The engines hand jobs over through one database, one transaction per state change; no distributed transactions (out of scope in S0). |
+| PostgreSQL as the only shared state | MySQL, SQLite, Redis | Row-level locks (SELECT ... FOR UPDATE), CHECK constraints, triggers and partial unique indexes; SQLite locks the whole database; Redis has no multi-table ACID. |
+| Pessimistic row locks for allocation, in resource_id order | Optimistic version check with retry | Only a few hot rows; locking gives one clear winner and no retry storms; a fixed order prevents deadlock; zero over-allocation is required (NFR06). |
+| One sandbox container per job (cgroups v2, no network) | Plain process with setrlimit; writing cgroup files by hand | Kernel-enforced CPU, memory and process limits and isolation in one tested command; setrlimit cannot cap the CPU share of a process tree (FR08). |
+| Heartbeat every 2 s, lost after 6 s | 1 s and 3 s; 5 s and 15 s | Tolerates one late beat; detection (6 to 7 s) plus requeue fits the 10 s target (NFR08) with little load. |
+| Stop, confirm, release, then requeue | Release first, then stop | The same capacity can never be given twice, even if a lost worker's job is still running (FR13, FR14). |
+| FIFO list, min-heap and hash map for the queue | One sorted list | O(log n) selection and O(1) lookup; FCFS stays available for the comparison (FR01). |
+| Need class from the workload type and session, not the designation | Priority by who submits | Gate 1 review and FR01: an exam must not wait behind practice work, and a faculty practice job does not jump ahead. |
+| REST for requests, WebSocket for live updates (FastAPI) | Polling every second; Flask; Node.js | Push meets the 2 s dashboard target (NFR09) without polling load; FastAPI documents the API (OpenAPI) and supports WebSockets. |
+| Integer units: millicores and MiB | Decimal vCPU and GB | No rounding error in capacity sums (NFR05). |
+| 10% of every resource kept as a reserve | No reserve | The host itself must stay healthy (NFR06). |
+| Files by reference, not copied into the database | Code and outputs stored as database blobs | Avoids copying large data; the database stays small; read-only mount into the sandbox. |
+[TABLE END]
+

@@ -1,0 +1,1091 @@
+# Extracted content from docs/review2.docx
+
+S1 FUNCTIONAL REQUIREMENTS ENGINEERING
+
+Detailed Engine Decomposition & Requirements Workbook
+
+Common Team Information
+
+
+[TABLE START]
+| Field | Student Entry |
+| Team No. | 10 |
+| Project Theme | Theme 11 - Concurrent Resource Orchestration & Transaction-Safe Monitoring |
+| Project Name | Computing Resource Allocation & Utilization Orchestration System |
+| Guide Name | Dr. Vijayalakshmi M. |
+| Date Prepared | 05-10-2026 |
+[TABLE END]
+
+
+[TABLE START]
+| Sl. No. | SRN | Student Name |
+| 1 | 01FE24BCS005 | Sagar Narasannavar |
+| 2 | 01FE24BCS034 | Aniruddh Naik |
+| 3 | 01FE24BCS114 | Sudhanv Kulkarni |
+| 4 | 01FE24BCS120 | Abhishek Kuri |
+[TABLE END]
+
+SECTION A — DETAILED ENGINE DECOMPOSITION
+
+Engine Decomposition Rule
+
+
+[TABLE START]
+| Step | Student Action | Evidence to Write |
+| 1. Problem Function | Identify a major system function or technical challenge from S0. | State the function/problem clearly. |
+| 2. Responsibility Group | Group functions that need the same technical mechanism, state or control. | Explain why the functions belong together. |
+| 3. Technical Responsibility | Convert the group into one precise engineering responsibility. | Write one responsibility statement beginning with “This engine is responsible for…” |
+| 4. Engine Boundary | Decide what the engine owns & what it must not own. | List in-scope & out-of-scope responsibilities. |
+| 5. Engine Definition | Name the engine based on the technical responsibility, not a screen/layer. | Give engine name, purpose, I/O, state, mechanism, failures & KPI. |
+| 6. Ownership | Assign one primary student owner. | Owner must defend the engine end-to-end. |
+| 7. Requirement Link | After SRS completion, map FR/NFR IDs to the engine. | Update the requirement mapping fields before Gate 1. |
+[TABLE END]
+
+Proposed Engine Summary - Before Requirements
+
+
+[TABLE START]
+| Engine ID | Proposed Engine Name | Major Course Covered | Technical Problem Owned | Primary Responsibility | Primary Student Owner |
+| E1 | Process Execution & Control Engine | Operating Systems | Executing & controlling admitted jobs under OS-level limits | This engine is responsible for dispatching admitted jobs to worker processes, enforcing CPU, memory & time limits, stopping a running job on cancellation or after its worker failed, controlling the worker process lifecycle & performing compile, run & verdict for code-evaluation jobs. | Abhishek Kuri01FE24BCS120 |
+| E2 | Workload Scheduling Engine | Data Structures & Algorithms, Discrete Mathematical Structures | Deciding which eligible workload is admitted next | This engine is responsible for validating workload requests, assigning Job IDs, maintaining the pending queue, running the capacity-sufficiency check before admission, selecting the next eligible workload using FCFS & need-based priority selection & re-inserting requeued jobs. | Sudhanv Kulkarni01FE24BCS114 |
+| E3 | Transaction-Safe Resource Allocation Engine | Database Management System | Guaranteeing that allocation & release are atomic & consistent, never over-allocated | This engine is responsible for maintaining the capacity table (total, reserved & allocated per resource) & for performing allocation & release as atomic, row-locked database transactions, applying the 10% reserve rule & writing allocation & release audit records. | Sagar Narasannavar01FE24BCS005 |
+| E4 | Job Monitoring & Recovery Engine | Web Technologies, Computer Networks | Keeping job & resource state visible, detecting failure, driving recovery | This engine is responsible for managing login & roles, recording job-state history, receiving worker heartbeats, detecting worker failure, triggering recovery (stop, release & requeue requests), monitoring host health & presenting consolidated job & resource state on a live dashboard. | Aniruddh Naik01FE24BCS034 |
+[TABLE END]
+
+EVIDENCE 1 OF 7 — SOFTWARE REQUIREMENTS SPECIFICATION (SRS)
+
+Objective-to-Requirement Coverage
+
+
+[TABLE START]
+| S0 Objective | Requirement IDs |
+| Objective 1 - To accept & validate workload requests with CPU/RAM/GPU/VRAM, duration & priority | FR-02, NFR-03 |
+| Objective 2 - To schedule workloads through a queue using two scheduling policies (FCFS & need-based priority), compared on waiting time, throughput & utilization | FR-01, FR-03, NFR-01, NFR-04 |
+| Objective 3 - To allocate & release resources transaction-safely, with no over-allocation | FR-05, FR-06, FR-13, NFR-05, NFR-06, NFR-07 |
+| Objective 4 - To execute jobs under OS controls: limits, timeouts, isolation & code evaluation | FR-07, FR-08, FR-09, FR-10, NFR-02, NFR-03, NFR-10 |
+| Objective 5 - To monitor job & resource state across the lifecycle | FR-04, FR-11, FR-12, FR-15, NFR-05, NFR-09 |
+| Objective 6 - To detect failures, recover/requeue jobs & measure performance | FR-12, FR-14, NFR-08 |
+[TABLE END]
+
+1. Functional Requirements (FR)
+
+
+[TABLE START]
+| FR ID | Description | Priority | Owning Engine | Source Need (from S0) |
+| FR-01 | The system shall support FCFS scheduling as the baseline & need-based priority scheduling as an alternative policy. | Mandatory | E2 | S0 Objectives 1 & 2 |
+| FR-02 | The system shall accept workload requests containing the required resource vector, duration, priority, workload type & payload, reject invalid or incomplete requests with a field-specific error, assign a unique Job ID to each valid request & place it in the queue. | Mandatory | E2 | S0 Objectives 1 & 2 |
+| FR-03 | The system shall check whether the requested resources fit the allocatable capacity. If capacity is insufficient, the job shall remain queued & be checked again during the next scheduling cycle or after a capacity change. | Mandatory | E2 | S0 Objectives 1 & 2 |
+| FR-04 | The system shall suspend new job admissions while the host or execution backend is unhealthy & resume admissions once it becomes healthy. | Challenge | E4 | S0 Objective 5 |
+| FR-05 | The system shall allocate all requested resources atomically, use row-level locking & transaction-level capacity checks, prevent partial allocation. | Mandatory | E3 | S0 Objective 3 |
+| FR-06 | The system shall write an audit record for every resource allocation & release event. | Mandatory | E3 | S0 Objective 3 |
+| FR-07 | The system shall dispatch an admitted job to an available worker for execution. | Mandatory | E1 | S0 Objective 4 |
+| FR-08 | The system shall execute each job in its own worker process under its allocated CPU and memory limits and declared time limit, stop jobs that exceed applicable limits, classify time-limit violations & ensure processes are stopped before resources are released. | Mandatory | E1 | S0 Objective 4 |
+| FR-09 | The system shall compile code submissions for code-evaluation jobs, execute the compiled code against defined test cases & store the verdict for each test case & the overall submission. | Mandatory | E1 | S0 Objective 4 |
+| FR-10 | The system shall allow students & faculty to cancel their own jobs & administrators to cancel any job. Unauthorized cancellation shall be denied, queued jobs shall be removed & running jobs shall be stopped before resource release. | Challenge | E1, E4, E3 | S0 Objective 4 |
+| FR-11 | The system shall record every job-state transition throughout its lifecycle & update the dashboard & live feed to display the latest job & resource state permitted for each user role. | Mandatory | E4 | S0 Objective 5 |
+| FR-12 | Each running worker shall send heartbeat signals at the defined interval. The system shall mark the worker as failed when no heartbeat is received for the specified timeout period. | Mandatory | E4 | S0 Objectives 5 & 6 |
+| FR-13 | When a job reaches a terminal state, the system shall release all its resources through one atomic transaction after process termination is confirmed & record the release in the audit log. | Mandatory | E3 | S0 Objective 3 |
+| FR-14 | On worker failure, the system shall stop leftover processes, request resource release & requeue the job only after release is confirmed. It shall retry at most twice before marking the job failed & reconcile jobs without live workers whenever the platform starts. | Mandatory | E4 | S0 Objective 6 |
+| FR-15 | The system shall authenticate users, maintain role-based sessions, restrict actions according to assigned permissions & prevent users from viewing jobs they are not authorized to access. | Mandatory | E4 | S0 Objective 5 |
+[TABLE END]
+
+2. Non-Functional Requirements (NFR)
+
+
+[TABLE START]
+| NFR ID | Description | Category | Target | Measurement Context | Primary Engine | Supporting |
+| NFR-01 | The system shall maintain a scheduling waiting time of ≤ 2 seconds & start a valid job within ≤ 5 seconds of submission when sufficient resources are available. | Performance | ≤ 2 s | Scheduling wait is measured from the moment a valid job becomes eligible for scheduling until the scheduling/dispatch decision is made; job start is measured from submission until the worker starts. Does not include total execution time. | E2 | - |
+| NFR-02 | The system shall complete at least 50 jobs per minute under normal operating conditions. | Performance | ≥ 50 jobs/min | Measured as completed jobs per minute under a clearly defined benchmark workload mix & duration. | E1 | - |
+| NFR-03 | The system shall achieve at least 99% validation accuracy for well-formed requests & at least 99% code-evaluation verdict accuracy on the reference test set. | Correctness | ≥ 99% | Validation accuracy: percentage of well-formed requests correctly accepted & processed over a defined validation test set. Verdict accuracy: percentage of correct verdicts on a fixed reference set of known-correct & known-incorrect solutions. | E2 | E1 |
+| NFR-04 | Under saturation, the system shall maintain average utilization of at least 70% of allocatable CPU capacity, 60% of allocatable RAM capacity & 60% of allocatable GPU/VRAM capacity. | Performance | CPU ≥ 70%, RAM ≥ 60%, GPU/VRAM ≥ 60% | Average utilization of allocatable CPU, RAM & GPU/VRAM capacity, sampled over an active, defined benchmark workload window under saturation. | E2 | - |
+| NFR-05 | The system shall maintain zero duplicate, missing, or inconsistent allocation & release records, while ensuring that recorded job states match actual job states with at least 99% accuracy. | Consistency | ≥ 99% accuracy | Checked after the concurrency test set & after failure/recovery tests by reconciling audit-log entries against actual allocation/release events & by comparing recorded job states with actual job states. | E3 | E4 |
+| NFR-06 | The system shall maintain zero resource over-allocation events & allocate no more than 90% of the total capacity of each resource type, reserving at least 10% for the host. | Safety & Capacity | 10% reserve | Verified during concurrent allocation tests by comparing allocated totals against the allocatable (non-reserved) capacity of each resource type at every point in time. | E3 | - |
+| NFR-07 | The system shall release all resources held by a job within 2 seconds of its terminal-state event & ensure zero resource leaks after cleanup. | Performance & Consistency | ≤ 2 s | Measured from the terminal job-state event to confirmed resource release in the authoritative allocation state (E3); resource totals are checked for leaks after cleanup. | E3 | - |
+| NFR-08 | The system shall detect worker failure when heartbeats are absent for 6 seconds & complete the affected job's recovery & requeue process within 10 seconds. | Recovery | ≤ 10 s | Measured from the missed heartbeat (6 s timeout) to successful requeue of the affected job. This spans failure detection (E4), requeue placement (E2) & resource-state consistency (E3). | E4 | E2, E3 |
+| NFR-09 | The dashboard shall reflect every valid job-state change within 2 seconds of the corresponding state update. | Observability | ≤ 2 s | Measured from a job/resource state change being committed/received on the monitoring path to the corresponding dashboard update being visible. | E4 | - |
+| NFR-10 | The system shall terminate & correctly classify 99% of jobs that exceed their declared execution-time limits. | Correctness | >99% | Measured as the percentage of jobs exceeding their declared time limit that are terminated & correctly classified, over a defined set of timeout tests. | E1 | - |
+[TABLE END]
+
+EVIDENCE 2 OF 7 — USE CASES / USER STORIES
+
+1. Use Case / User Story Table
+
+
+[TABLE START]
+| ID | Owner Engine | Actor | Description | Main Flow | Exception Flow |
+| UC-01 | E2 | Student, Faculty, Automated workload source | Submit a Workload Request | Actor submits vector, duration, priority, type & payload (FR-02) → E2 validates → assigns a unique Job ID → queues the job → state shown (FR-11). | Missing or invalid field, or a request larger than the allocatable capacity: rejected with a field-specific error; no job is created. |
+| UC-02 | E2 | Scheduling cycle (timer) | Admit the Next Eligible Workload | E2 reads the capacity snapshot from E3 → picks the candidate by policy (FR-01) → checks fit (FR-03) → admits the job & hands it to E3. | Host unhealthy or capacity insufficient: job stays queued (FR-03, FR-04). Allocation refused by E3: job returns to its place in the queue. |
+| UC-03 | E3 | E2, on behalf of the admitted job | Allocate Resources to an Admitted Job | E3 opens a transaction → locks the capacity rows → re-checks capacity & reserve → updates, writes allocation & audit record → commits (FR-05, FR-06). | Capacity gone, reserve touched or a write failed: the transaction rolls back & the job returns to E2's queue. |
+| UC-04 | E3 | E1 (terminal event), or E4 (worker lost) | Release the Resources of a Finished Job | Terminal event arrives → E3 opens a transaction → returns the capacity, closes the allocation, writes the audit record → commits → E2 is notified (FR-13, FR-06). | Duplicate event: no change. Event missing after a worker crash: E4 requests the release. Write failure: rollback & retry. |
+| UC-05 | E1 | E3 (hands over the allocated job); Worker process | Execute a Workload Under Limits | E1 dispatches the job (FR-07) → applies limits, starts the timer (FR-08) → worker runs & sends heartbeats → job ends → E3 & E4 are signalled. | Time or memory limit exceeded: job stopped & classified. Worker crash: no event; UC-09 recovers the job. |
+| UC-06 | E1 | Worker process (the job was submitted by a Student in UC-01) | Evaluate a Code Submission | Worker compiles the code → runs each test case under the limits → compares outputs → overall verdict stored (FR-09). | Compile error, time limit exceeded, runtime error or wrong answer: the matching verdict is stored. |
+| UC-07 | E1 | Student or Faculty (own job), Administrator (any job) | Cancel a Job | Actor presses cancel (FR-10) → E4 checks the role → E1 stops the worker → E3 releases → dashboard shows "cancelled". | Not permitted: denied. Job still queued: removed from the queue. Job already ended: ignored. |
+| UC-08 | E4 | Student, Faculty, Administrator | Monitor Jobs & Resources | State event arrives → E4 stores the transition → updates the view → pushes it to open dashboards → viewer sees what the role allows (FR-11, FR-15). | Out-of-order event: ordered by time, invalid transition not applied. Viewer not allowed: view denied. |
+| UC-09 | E4 | Heartbeat timeout (timer) | Detect a Worker Failure & Recover | Heartbeats stop for 6 s → E4 marks the worker failed (FR-12) → E1 stops what is left of the job → E3 releases → E2 requeues (FR-14). | Stop or release not confirmed: later steps wait. Retry limit reached: job failed. Late heartbeat: discarded. Platform start: same recovery. |
+| UC-10 | E4 | Student, Faculty, Administrator | Log In | User enters credentials → E4 verifies → session with role starts → later requests are checked against the role (FR-15). | Wrong credentials: refused. Action outside the role: denied. |
+[TABLE END]
+
+2. Use Case Diagram
+
+
+[TABLE START]
+|  |
+[TABLE END]
+
+Figure: Use Case Diagram - UC-01 to UC-10
+
+3. Detailed Use Case Specifications
+
+UC-01 - Submit a Workload Request
+
+
+[TABLE START]
+| Field | Detail |
+| Primary Actor | Student / Faculty / Automated workload source |
+| Supporting Actors / Components | Job Monitoring & Recovery Engine (E4) - authenticates the actor (UC-10) & displays the new job's state |
+| Preconditions | The user is logged in. The system is operational & accepting requests. |
+| Trigger | An actor submits a workload request. |
+[TABLE END]
+
+Mandatory Inputs:
+
+
+[TABLE START]
+| Input | Why It Is Needed |
+| Resource vector (CPU, RAM, GPU/VRAM) | Needed to check the job against the allocatable capacity & to size the eventual allocation. |
+| Execution duration | Needed to set the job's time limit & to support scheduling decisions. |
+| Priority | Needed by the need-based priority policy to order eligible jobs. |
+| Workload type & payload | Needed to route the job correctly (general / code evaluation) & to derive its need class. |
+[TABLE END]
+
+Main Success Scenario:
+
+1. Actor submits a request with the resource vector, duration, priority, workload type & payload (FR-02).
+
+2. E2 validates every field for completeness & correctness (FR-02).
+
+3. On success, E2 assigns a unique Job ID & creates the job record (FR-02).
+
+4. E2 places the job in the pending queue in state "queued" (FR-02).
+
+5. E4 records the state transition & the new job is shown on the dashboard (FR-11).
+
+Alternative / Exception Flows:
+
+Missing or invalid field, or a request larger than the allocatable capacity: the request is rejected with a field-specific error; no job is created (FR-02).
+
+
+[TABLE START]
+| Field | Detail |
+| Postconditions | Success: a job with a unique ID exists in state "queued".Failure: no job exists & the actor has a field-specific error. |
+| Relevant FRs | FR-02, FR-11, FR-15 |
+| Relevant NFRs | NFR-01, NFR-03 |
+[TABLE END]
+
+UC-01 - Use Case Diagram
+
+
+[TABLE START]
+|  |
+[TABLE END]
+
+UC-02 - Admit the Next Eligible Workload
+
+
+[TABLE START]
+| Field | Detail |
+| Primary Actor | Scheduling cycle (timer) |
+| Supporting Actors / Components | Transaction-Safe Resource Allocation Engine (E3) - provides the capacity snapshot & receives the admitted job; Job Monitoring & Recovery Engine (E4) - reports host health |
+| Preconditions | At least one job is queued. A scheduling policy is active (FCFS by default). |
+| Trigger | The scheduling cycle fires, or E3 notifies E2 that capacity has changed. |
+[TABLE END]
+
+Mandatory Inputs:
+
+
+[TABLE START]
+| Input | Why It Is Needed |
+| Pending queue | Needed to supply the candidate jobs in their queue order. |
+| Capacity snapshot from E3 | Needed to know the allocatable amount of each resource for the fit check. |
+| Active scheduling policy | Needed to decide how the next candidate is picked (FCFS by default, or need-based priority). |
+| Host / execution-backend health | Needed because new admissions are suspended while the host or backend is unhealthy. |
+[TABLE END]
+
+Main Success Scenario:
+
+1. The scheduling cycle starts & E2 reads the capacity snapshot from E3.
+
+2. E2 picks the candidate by the active policy: FCFS keeps arrival order; need-based priority picks the higher need class that fits (FR-01).
+
+3. E2 checks that the candidate's resource vector fits the allocatable capacity (FR-03).
+
+4. If it fits, E2 marks the job "admitted" & hands it to E3 for allocation (UC-03).
+
+Alternative / Exception Flows:
+
+Host or execution backend unhealthy: no job is admitted & the job stays queued until the backend is healthy again (FR-04).
+
+Capacity insufficient: the job stays queued & is checked again on the next release event or cycle (FR-03).
+
+Allocation refused by E3 (snapshot was old): the job returns to its place in the queue; no partial admission occurs.
+
+
+[TABLE START]
+| Field | Detail |
+| Postconditions | One job is "admitted" & with E3, or the queue is unchanged. |
+| Relevant FRs | FR-01, FR-03, FR-04 |
+| Relevant NFRs | NFR-01, NFR-04 |
+[TABLE END]
+
+UC-02 - Use Case Diagram
+
+
+[TABLE START]
+|  |
+[TABLE END]
+
+UC-03 - Allocate Resources to an Admitted Job
+
+
+[TABLE START]
+| Field | Detail |
+| Primary Actor | E2, on behalf of the admitted job |
+| Supporting Actors / Components | Process Execution & Control Engine (E1) - receives the allocated job; Job Monitoring & Recovery Engine (E4) - receives the allocation state event |
+| Preconditions | The job is "admitted". The capacity table holds the total, reserved & allocated amounts for each resource. |
+| Trigger | E2 hands an admitted job & its resource vector to E3. |
+[TABLE END]
+
+Mandatory Inputs:
+
+
+[TABLE START]
+| Input | Why It Is Needed |
+| Admitted job's resource vector | Needed to know exactly how much of each resource type to allocate. |
+| Job ID | Needed to key the allocation record & later locate it for release. |
+| Capacity table (total, reserved, allocated) | Needed for the transaction-level capacity & 10% reserve check. |
+[TABLE END]
+
+Main Success Scenario:
+
+1. E3 opens a transaction (FR-05).
+
+2. E3 locks the affected capacity rows using row-level locking (FR-05).
+
+3. E3 re-checks the available capacity & the 10% reserve inside the transaction (FR-05).
+
+4. E3 updates the capacity table & writes the allocation record & the audit record (FR-05, FR-06).
+
+5. E3 commits & the allocated job goes to E1.
+
+Alternative / Exception Flows:
+
+Capacity gone, reserve touched or a write failed: the transaction rolls back & the job returns to E2's queue; the capacity table is unchanged.
+
+
+[TABLE START]
+| Field | Detail |
+| Postconditions | Success: the capacity table, the allocation record & the audit record changed together.Failure: the capacity table is unchanged. |
+| Relevant FRs | FR-05, FR-06 |
+| Relevant NFRs | NFR-05, NFR-06 |
+[TABLE END]
+
+UC-03 - Use Case Diagram
+
+
+[TABLE START]
+|  |
+[TABLE END]
+
+UC-04 - Release the Resources of a Finished Job
+
+
+[TABLE START]
+| Field | Detail |
+| Primary Actor | E1 (terminal event), or E4 (worker lost) |
+| Supporting Actors / Components | Workload Scheduling Engine (E2) - notified that capacity has changed |
+| Preconditions | The job holds an open allocation. |
+| Trigger | A terminal event arrives from E1, or E4 requests a release after a worker was lost. |
+[TABLE END]
+
+Mandatory Inputs:
+
+
+[TABLE START]
+| Input | Why It Is Needed |
+| Terminal event (completed, failed, cancelled) or release request | Needed to know precisely when to release a specific job's resources. |
+| Job ID & open allocation record | Needed to locate the allocation that must be closed. |
+| Confirmation that the job's processes are stopped | Needed because resources are released only after process termination is confirmed. |
+[TABLE END]
+
+Main Success Scenario:
+
+1. The terminal event arrives from E1 (or E4 requests the release after a worker loss).
+
+2. E3 confirms that the job's processes are stopped (FR-13).
+
+3. E3 opens a transaction, returns the capacity & closes the allocation (FR-13).
+
+4. E3 writes the release audit record (FR-06) & commits.
+
+5. E3 notifies E2 that capacity has changed.
+
+Alternative / Exception Flows:
+
+Duplicate event: no change is made.
+
+Event missing after a worker crash: E4 requests the release (UC-09) so the allocation is not left unreleased.
+
+Write failure: the transaction is rolled back & retried.
+
+
+[TABLE START]
+| Field | Detail |
+| Postconditions | The allocation is closed, the capacity is back in the pool & a release audit record exists. |
+| Relevant FRs | FR-06, FR-13, FR-14 |
+| Relevant NFRs | NFR-05, NFR-07 |
+[TABLE END]
+
+UC-04 - Use Case Diagram
+
+
+[TABLE START]
+|  |
+[TABLE END]
+
+UC-05 - Execute a Workload Under Limits
+
+
+[TABLE START]
+| Field | Detail |
+| Primary Actor | E3 (hands over the allocated job); Worker process |
+| Supporting Actors / Components | Job Monitoring & Recovery Engine (E4) - receives heartbeats & state updates; Transaction-Safe Resource Allocation Engine (E3) - releases resources through UC-04 |
+| Preconditions | The job is "allocated". A worker slot is free. |
+| Trigger | E3 confirms the allocation & hands the job to E1 for execution. |
+[TABLE END]
+
+Mandatory Inputs:
+
+
+[TABLE START]
+| Input | Why It Is Needed |
+| Allocated job (Job ID, resource vector, time limit, workload type, payload) | Needed to dispatch the job & decide which execution path to follow. |
+| Allocated CPU & memory limits | Needed to configure the OS-level limits applied to the worker before execution starts. |
+| Declared execution-time limit | Needed to arm the time-limit timer that stops an overrunning job. |
+| Free worker slot | Needed to start the job in its own worker process. |
+[TABLE END]
+
+Main Success Scenario:
+
+1. E1 dispatches the admitted job to an available worker (FR-07).
+
+2. E1 applies the CPU & memory limits & starts the time-limit timer (FR-08).
+
+3. The worker runs the job in its own process & sends heartbeats at the defined interval (FR-08, FR-12).
+
+4. The job ends within its limits.
+
+5. E1 signals the terminal event to E3 (release, UC-04) & to E4 (state update).
+
+Alternative / Exception Flows:
+
+Time or memory limit exceeded: the process is stopped, the job is classified "failed: timeout" or "failed: memory limit" & a release is requested (FR-08).
+
+Worker crash: no terminal event is sent; E4 detects the missed heartbeats & UC-09 recovers the job.
+
+
+[TABLE START]
+| Field | Detail |
+| Postconditions | The job is in a terminal state with its outcome recorded & a release has been requested. |
+| Relevant FRs | FR-07, FR-08 |
+| Relevant NFRs | NFR-01, NFR-02, NFR-10 |
+[TABLE END]
+
+UC-05 - Use Case Diagram
+
+
+[TABLE START]
+|  |
+[TABLE END]
+
+UC-06 - Evaluate a Code Submission
+
+
+[TABLE START]
+| Field | Detail |
+| Primary Actor | Worker process (the job was submitted by a Student in UC-01) |
+| Supporting Actors / Components | Process Execution & Control Engine (E1) - controls the worker; Database - holds the test cases; E3 - releases resources through UC-04 |
+| Preconditions | The job type is code evaluation & the job is "allocated". Test cases exist for the problem. |
+| Trigger | A code-evaluation job is dispatched to a worker (UC-05). |
+[TABLE END]
+
+Mandatory Inputs:
+
+
+[TABLE START]
+| Input | Why It Is Needed |
+| Source code submission | Needed to compile & run the student's program. |
+| Test cases for the problem | Needed to compare the program's output with the expected output. |
+| CPU, memory & time limits | Needed to run each test case under the same controlled limits. |
+[TABLE END]
+
+Main Success Scenario:
+
+1. The worker compiles the submitted code (FR-09).
+
+2. The worker runs each test case under the CPU, memory & time limits (FR-08, FR-09).
+
+3. The worker compares each output with the expected output.
+
+4. The verdict for each test case & the overall verdict are stored (FR-09).
+
+5. The resources are released through UC-04.
+
+Alternative / Exception Flows:
+
+Compile error, time limit exceeded, runtime error or wrong answer: the matching verdict is stored.
+
+
+[TABLE START]
+| Field | Detail |
+| Postconditions | A verdict is stored for each test case & for the submission & the resources are released through UC-04. |
+| Relevant FRs | FR-08, FR-09 |
+| Relevant NFRs | NFR-03 |
+[TABLE END]
+
+UC-06 - Use Case Diagram
+
+
+[TABLE START]
+|  |
+[TABLE END]
+
+UC-07 - Cancel a Job
+
+
+[TABLE START]
+| Field | Detail |
+| Primary Actor | Student or Faculty (own job), Administrator (any job) |
+| Supporting Actors / Components | Job Monitoring & Recovery Engine (E4) - checks the role; Process Execution & Control Engine (E1) - stops the worker; E3 - releases the resources |
+| Preconditions | The actor is viewing the job on the dashboard. The job is not in a terminal state. |
+| Trigger | The actor presses cancel on a job. |
+[TABLE END]
+
+Mandatory Inputs:
+
+
+[TABLE START]
+| Input | Why It Is Needed |
+| Cancel request | Needed to know which job the actor wants stopped. |
+| Actor's role & job ownership | Needed to decide whether the cancellation is permitted. |
+| Current job state | Needed to decide whether to remove the job from the queue or stop its worker. |
+[TABLE END]
+
+Main Success Scenario:
+
+1. The actor presses cancel on the job (FR-10).
+
+2. E4 checks the actor's role against the job's ownership (FR-15).
+
+3. E1 stops the worker & confirms that its processes are stopped (FR-10).
+
+4. E3 releases the resources (UC-04, FR-13).
+
+5. The dashboard shows the job as "cancelled" (FR-11).
+
+Alternative / Exception Flows:
+
+Not permitted: the cancellation is denied.
+
+Job still queued: it is removed from the queue.
+
+Job already ended: the request is ignored.
+
+
+[TABLE START]
+| Field | Detail |
+| Postconditions | The job is "cancelled" & holds no resources. |
+| Relevant FRs | FR-10, FR-13, FR-15 |
+| Relevant NFRs | NFR-07 |
+[TABLE END]
+
+UC-07 - Use Case Diagram
+
+
+[TABLE START]
+|  |
+[TABLE END]
+
+UC-08 - Monitor Jobs & Resources
+
+
+[TABLE START]
+| Field | Detail |
+| Primary Actor | Student / Faculty / Administrator |
+| Supporting Actors / Components | E1, E2 & E3 - source of job & resource state events |
+| Preconditions | The user is logged in. |
+| Trigger | A job/resource state event occurs, or a viewer opens the dashboard. |
+[TABLE END]
+
+Mandatory Inputs:
+
+
+[TABLE START]
+| Input | Why It Is Needed |
+| State events from E1, E2 & E3 | Needed to build a single consolidated view of job & resource state. |
+| Viewer's role & session | Needed to decide which jobs & resources the viewer is permitted to see. |
+| Worker heartbeat status | Needed to show whether running workers are alive. |
+[TABLE END]
+
+Main Success Scenario:
+
+1. A state event arrives at E4.
+
+2. E4 stores the transition in the job-state history (FR-11).
+
+3. E4 updates the consolidated view.
+
+4. E4 pushes the change to the open dashboards (FR-11).
+
+5. The viewer sees the job & resource state that the role allows (FR-11, FR-15).
+
+Alternative / Exception Flows:
+
+Out-of-order event: events are ordered by time & a transition the state model does not allow is not applied.
+
+Viewer not allowed: the view is denied.
+
+
+[TABLE START]
+| Field | Detail |
+| Postconditions | The dashboard equals the latest recorded state & the history holds every transition. |
+| Relevant FRs | FR-11, FR-15 |
+| Relevant NFRs | NFR-05, NFR-09 |
+[TABLE END]
+
+UC-08 - Use Case Diagram
+
+
+[TABLE START]
+|  |
+[TABLE END]
+
+UC-09 - Detect a Worker Failure & Recover
+
+
+[TABLE START]
+| Field | Detail |
+| Primary Actor | Heartbeat timeout (timer) |
+| Supporting Actors / Components | Process Execution & Control Engine (E1) - stops leftover processes; Transaction-Safe Resource Allocation Engine (E3) - releases resources; Workload Scheduling Engine (E2) - requeues the job |
+| Preconditions | A job is running on a worker that sends heartbeats. |
+| Trigger | Heartbeats from a running worker stop for 6 s, or the platform starts. |
+[TABLE END]
+
+Mandatory Inputs:
+
+
+[TABLE START]
+| Input | Why It Is Needed |
+| Last-heartbeat time of each worker | Needed to detect that a worker has stopped sending heartbeats. |
+| Timeout window (6 s) & retry limit (2) | Needed to decide when a worker is failed & when a job must finally fail. |
+| Job's allocation record & retry count | Needed to release the resources & to decide whether the job may be requeued. |
+[TABLE END]
+
+Main Success Scenario:
+
+1. Heartbeats stop for 6 s (FR-12).
+
+2. E4 marks the worker as failed (FR-12).
+
+3. E1 stops what is left of the job & confirms it (FR-14).
+
+4. E3 releases the resources (UC-04, FR-14).
+
+5. E2 requeues the job after the release is confirmed (FR-14).
+
+Alternative / Exception Flows:
+
+Stop or release not confirmed: the later steps wait.
+
+Retry limit reached: the job is marked failed.
+
+Late heartbeat: discarded, because the worker was already declared failed.
+
+Platform start: the same recovery is applied to jobs without live workers.
+
+
+[TABLE START]
+| Field | Detail |
+| Postconditions | Nothing of the failed run is still running & it holds no resources. The job is queued again, or finally failed. |
+| Relevant FRs | FR-12, FR-13, FR-14 |
+| Relevant NFRs | NFR-08 |
+[TABLE END]
+
+UC-09 - Use Case Diagram
+
+
+[TABLE START]
+|  |
+[TABLE END]
+
+UC-10 - Log In
+
+
+[TABLE START]
+| Field | Detail |
+| Primary Actor | Student / Faculty / Administrator |
+| Supporting Actors / Components | Job Monitoring & Recovery Engine (E4) - verifies credentials & manages sessions |
+| Preconditions | The user has an account with one role. |
+| Trigger | A user enters credentials to start a session. |
+[TABLE END]
+
+Mandatory Inputs:
+
+
+[TABLE START]
+| Input | Why It Is Needed |
+| Credentials | Needed to verify the identity of the user. |
+| Account role (student / faculty / administrator) | Needed to decide which actions & jobs the session may access. |
+[TABLE END]
+
+Main Success Scenario:
+
+1. The user enters credentials.
+
+2. E4 verifies the credentials (FR-15).
+
+3. A session with the user's role starts (FR-15).
+
+4. Later requests are checked against the role (FR-15).
+
+Alternative / Exception Flows:
+
+Wrong credentials: the login is refused.
+
+Action outside the role: the action is denied.
+
+
+[TABLE START]
+| Field | Detail |
+| Postconditions | A session with a known user & role exists. |
+| Relevant FRs | FR-15 |
+| Relevant NFRs | - |
+[TABLE END]
+
+UC-10 - Use Case Diagram
+
+
+[TABLE START]
+|  |
+[TABLE END]
+
+EVIDENCE 3 OF 7 - ACCEPTANCE CRITERIA SHEET
+
+1. Acceptance Criteria per Requirement
+
+
+[TABLE START]
+| Requirement ID | Acceptance Criteria | Test / Verification Method |
+| FR-01 | FCFS keeps arrival order; under priority by need a higher need class that fits goes first, same class keeps arrival order, no job overtaken for more than 60 s. | Submit 5 jobs under FCFS & confirm arrival order; switch to need-based priority, submit jobs of different & equal need classes & confirm the order; confirm no queued job is overtaken for more than 60 s. |
+| FR-02 | A well-formed request is stored with every field & a unique Job ID; an invalid one is rejected with its reason. | Submit a well-formed request & confirm the job record holds every field; submit 100+ requests & confirm no duplicate Job IDs; submit requests each missing or breaking one field & confirm a field-specific rejection. |
+| FR-03 | A job that does not fit stays queued & is re-checked in the next cycle; it is never admitted partly. | Submit a job larger than the free capacity; confirm it stays queued with no allocation record, then free capacity & confirm it is re-checked in the next cycle. |
+| FR-04 | While the host or execution backend is unhealthy no new job is admitted; admission resumes once it is healthy again & running jobs are unaffected. | Simulate host memory shortage; confirm queued jobs are not admitted & running jobs continue; restore health & confirm admission resumes. |
+| FR-05, FR-06 | Allocation commits completely or rolls back; concurrent requests for the last unit never both succeed; every change has an audit record. | Force a failure mid-allocation (test hook) & confirm no partial record; fire two concurrent requests for the last unit & confirm exactly one succeeds; run a job lifecycle & confirm allocation & release audit rows exist. |
+| FR-07, FR-08 | Each job runs in its own worker under its CPU, memory & time limits; an overrun is stopped by the platform. | Dispatch a job & confirm it runs in its own worker process; run a job with a short time limit & a heavy workload & confirm the platform stops the overrun & classifies it. |
+| FR-09 | A code submission is compiled, run on every test case & given a verdict. | Submit a known-correct, a known-incorrect & a non-compiling solution; confirm the per-test-case & overall verdicts match expectation. |
+| FR-10 | Students & faculty can cancel only their own jobs & administrators any job; unauthorized cancellation is denied, a queued job is removed & a running job is stopped before its resources are released. | Cancel a queued job & a running job as the owner; attempt to cancel another user's job as a student & as an administrator; confirm the correct handling in each case. |
+| FR-11, FR-15 | The dashboard shows each state change within 2 s; a student sees only their own jobs. | Change a job's state & time-stamp the dashboard update; log in as a student & confirm only own jobs are visible; request another user's job & confirm the denial. |
+| FR-12, FR-13, FR-14 | Heartbeats stop for 6 s → worker marked failed, resources released, job requeued (2 retries, then failed). | Simulate a worker that stops sending heartbeats; confirm the failed flag after 6 s, leftover processes stopped, resources released & the job requeued; repeat to confirm the job fails after 2 retries; restart the platform & confirm reconciliation. |
+| NFR-01 | Scheduling wait is ≤ 2 s & a valid job starts within ≤ 5 s of submission when sufficient resources are available. | Run the defined benchmark workload; measure wait from eligibility to dispatch decision & start time from submission. |
+| NFR-02 | Benchmark run sustains at least 50 completed jobs per minute under normal operating conditions. | Run the defined benchmark workload for a fixed window; count completions per minute. |
+| NFR-03 | At least 99% of well-formed requests are validated correctly & at least 99% of code-evaluation verdicts on the reference set are correct. | Submit a fixed batch of valid requests & compute the acceptance rate; run the full reference set & compare actual with expected verdicts. |
+| NFR-04 | Under saturation, average utilization is at least 70% of allocatable CPU, 60% of allocatable RAM & 60% of allocatable GPU/VRAM. | Saturate the system with the benchmark workload; sample utilization metrics & average over the active window. |
+| NFR-05 | Zero duplicate, missing or inconsistent allocation & release records; recorded job states match actual job states with at least 99% accuracy. | Reconcile the audit log against actual allocation/release events after the concurrency & failure tests; compare recorded with actual job states. |
+| NFR-06 | Zero over-allocation events; no resource type is allocated beyond 90% of its total capacity. | Monitor allocated-vs-allocatable totals throughout a concurrency stress test. |
+| NFR-07 | All resources of a job are released within 2 s of its terminal-state event; zero resource leaks after cleanup. | Time-stamp the terminal event & the release-transaction commit for a sample of jobs; check resource totals after cleanup. |
+| NFR-08 | Worker failure is detected when heartbeats are absent for 6 s & recovery & requeue are completed within 10 s. | Simulate worker failure; time-stamp detection & confirm requeue, release & consistency within 10 s. |
+| NFR-09 | The dashboard reflects every valid job-state change within 2 s. | Trigger state changes; time-stamp the commit & the dashboard update. |
+| NFR-10 | At least 99% of jobs exceeding their declared time limit are terminated & correctly classified. | Run a set of jobs that exceed their time limits; confirm termination & classification for each. |
+[TABLE END]
+
+EVIDENCE 4 OF 7 - REQUIREMENT PRIORITY TABLE
+
+1. Priority Classification (from the S0 need priorities)
+
+
+[TABLE START]
+| Rank | Requirement Group (S0 need) | Mandatory | Challenge | Reason |
+| 1 | Prevent over-allocation & inconsistent state | 3 | 0 | Correctness & safe resource use are foundational |
+| 2 | Reliable scheduling & admission | 3 | 1 | Every job enters through admission & scheduling |
+| 3 | Detect failures & release resources | 2 | 1 | A failed job must never hold resources |
+| 4 | Unified monitoring & auditable state | 2 | 0 | One consistent, auditable view of state |
+| 5 | Controlled code evaluation as the representative workload | 3 | 0 | Representative workload that exercises the whole path |
+[TABLE END]
+
+2. Requirement-Level Priority
+
+
+[TABLE START]
+| Requirement ID | Description | Priority | Justification |
+| FR-01 | The system shall support FCFS scheduling as the baseline & need-based priority scheduling as an alternative policy. | Mandatory | Minimum viable scheduling policy; FCFS is the baseline for comparison with need-based priority. |
+| FR-02 | The system shall accept workload requests containing the required resource vector, duration, priority, workload type & payload, reject invalid or incomplete requests with a field-specific error, assign a unique Job ID to each valid request & place it in the queue. | Mandatory | Entry point to the whole pipeline: validation, unique Job ID & queueing. |
+| FR-03 | The system shall check whether the requested resources fit the allocatable capacity. If capacity is insufficient, the job shall remain queued & be checked again during the next scheduling cycle or after a capacity change. | Mandatory | Prevents unsafe admission; a job that does not fit must stay queued; core correctness requirement. |
+| FR-04 | The system shall suspend new job admissions while the host or execution backend is unhealthy & resume admissions once it becomes healthy. | Challenge | Safety refinement; the system functions without it, admission is only paused while the host is unhealthy. |
+| FR-05 | The system shall allocate all requested resources atomically, use row-level locking & transaction-level capacity checks, prevent partial allocation. | Mandatory | Essential transaction safety - atomic allocation with row-level locking; not optional per project scope. |
+| FR-06 | The system shall write an audit record for every resource allocation & release event. | Mandatory | Required for S0 In-Scope #4 (audit records) & for RTM traceability. |
+| FR-07 | The system shall dispatch an admitted job to an available worker for execution. | Mandatory | Core of the execution pipeline. |
+| FR-08 | The system shall execute each job in its own worker process under its allocated CPU and memory limits and declared time limit, stop jobs that exceed applicable limits, classify time-limit violations & ensure processes are stopped before resources are released. | Mandatory | Basic CPU, memory & time-limit enforcement - not optional per project scope. |
+| FR-09 | The system shall compile code submissions for code-evaluation jobs, execute the compiled code against defined test cases & store the verdict for each test case & the overall submission. | Mandatory | S0 In-Scope #6, representative workload requirement. |
+| FR-10 | The system shall allow students & faculty to cancel their own jobs & administrators to cancel any job. Unauthorized cancellation shall be denied, queued jobs shall be removed & running jobs shall be stopped before resource release. | Challenge | Useful extension; the core lifecycle (complete/fail/timeout) works without user-initiated cancellation. |
+| FR-11 | The system shall record every job-state transition throughout its lifecycle & update the dashboard & live feed to display the latest job & resource state permitted for each user role. | Mandatory | Core of S0 Objective 5 (observable state). |
+| FR-12 | Each running worker shall send heartbeat signals at the defined interval. The system shall mark the worker as failed when no heartbeat is received for the specified timeout period. | Mandatory | Required for any failure detection (S0 Objective 6). |
+| FR-13 | When a job reaches a terminal state, the system shall release all its resources through one atomic transaction after process termination is confirmed & record the release in the audit log. | Mandatory | A finished job must never keep resources; atomic release is part of transaction safety. |
+| FR-14 | On worker failure, the system shall stop leftover processes, request resource release & requeue the job only after release is confirmed. It shall retry at most twice before marking the job failed & reconcile jobs without live workers whenever the platform starts. | Mandatory | S0 Objective 6; basic failure handling must not be optional. |
+| FR-15 | The system shall authenticate users, maintain role-based sessions, restrict actions according to assigned permissions & prevent users from viewing jobs they are not authorized to access. | Mandatory | Role-based access & per-user visibility are required for a shared multi-user system. |
+| NFR-01 | The system shall maintain a scheduling waiting time of ≤ 2 seconds & start a valid job within ≤ 5 seconds of submission when sufficient resources are available. | Mandatory | Directly from approved S0 KPI. |
+| NFR-02 | The system shall complete at least 50 jobs per minute under normal operating conditions. | Mandatory | Directly from approved S0 KPI. |
+| NFR-03 | The system shall achieve at least 99% validation accuracy for well-formed requests & at least 99% code-evaluation verdict accuracy on the reference test set. | Mandatory | Directly from approved S0 KPI. |
+| NFR-04 | Under saturation, the system shall maintain average utilization of at least 70% of allocatable CPU capacity, 60% of allocatable RAM capacity & 60% of allocatable GPU/VRAM capacity. | Mandatory | Directly from approved S0 KPI. |
+| NFR-05 | The system shall maintain zero duplicate, missing, or inconsistent allocation & release records, while ensuring that recorded job states match actual job states with at least 99% accuracy. | Mandatory | Core transaction-safety guarantee; not optional. |
+| NFR-06 | The system shall maintain zero resource over-allocation events & allocate no more than 90% of the total capacity of each resource type, reserving at least 10% for the host. | Mandatory | Core correctness guarantee; not optional. |
+| NFR-07 | The system shall release all resources held by a job within 2 seconds of its terminal-state event & ensure zero resource leaks after cleanup. | Mandatory | Directly from approved S0 KPI. |
+| NFR-08 | The system shall detect worker failure when heartbeats are absent for 6 seconds & complete the affected job's recovery & requeue process within 10 seconds. | Mandatory | Directly from approved S0 KPI; basic failure handling must not be optional. |
+| NFR-09 | The dashboard shall reflect every valid job-state change within 2 seconds of the corresponding state update. | Mandatory | Needed for evaluators/admins to trust system state (S0 stakeholder need). |
+| NFR-10 | The system shall terminate & correctly classify 99% of jobs that exceed their declared execution-time limits. | Mandatory | Directly from approved S0 KPI. |
+[TABLE END]
+
+3. Key Priority
+
+Mandatory requirements form the minimum working system.
+
+Challenge requirements are stretch targets.
+
+Why FCFS first: it is the fair baseline when every request has the same need & the reference the second policy is compared against.
+
+Why priority by need: an online exam or evaluation cannot wait behind practice work. The need class comes from the workload type.
+
+EVIDENCE 5 OF 7 — REQUIREMENTS TRACEABILITY MATRIX (RTM)
+
+1. Traceability Chain
+
+
+[TABLE START]
+| Req ID | Source Need (S0) | Owning Engine/Module | Design Ref (S2–S4) | Test Ref (S6) | Status |
+| FR-01 | S0 Objectives 1 & 2: accept, validate, queue & schedule | E2 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-02 | S0 Objectives 1 & 2: accept, validate, queue & schedule | E2 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-03 | S0 Objectives 1 & 2: accept, validate, queue & schedule | E2 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-04 | S0 Objective 5: monitor job & resource state | E4 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-05 | S0 Objective 3: transaction-safe allocation, no over-allocation | E3 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-06 | S0 Objective 3: transaction-safe allocation, no over-allocation | E3 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-07 | S0 Objective 4: execute under OS controls, code evaluation | E1 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-08 | S0 Objective 4: execute under OS controls, code evaluation | E1 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-09 | S0 Objective 4: execute under OS controls, code evaluation | E1 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-10 | S0 Objective 4: execute under OS controls, code evaluation | E1 (+E4, E3) | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-11 | S0 Objective 5: monitor job & resource state | E4 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-12 | S0 Objectives 5 & 6: monitor job & resource state; detect failures, recover or requeue | E4 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-13 | S0 Objective 3: transaction-safe allocation, no over-allocation | E3 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-14 | S0 Objective 6: detect failures, recover or requeue | E4 (+E2, E3) | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| FR-15 | S0 Objective 5: monitor job & resource state | E4 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| NFR-01 | S0 Objectives 1 & 2: accept, validate, queue & schedule | E2 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| NFR-02 | S0 Objective 4: execute under OS controls, code evaluation | E1 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| NFR-03 | S0 Objectives 1 & 2 (accept, validate) & S0 Objective 4 (code evaluation) | E2 (+E1) | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| NFR-04 | S0 Objectives 1 & 2: accept, validate, queue & schedule | E2 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| NFR-05 | S0 Objectives 3 & 5: transaction-safe allocation; monitor job & resource state | E3 (+E4) | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| NFR-06 | S0 Objective 3: transaction-safe allocation, no over-allocation | E3 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| NFR-07 | S0 Objective 3: transaction-safe allocation, no over-allocation | E3 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| NFR-08 | S0 Objective 6: detect failures, recover or requeue | E4 (+E2, E3) | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| NFR-09 | S0 Objective 5: monitor job & resource state | E4 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+| NFR-10 | S0 Objective 4: execute under OS controls, code evaluation | E1 | S2 design | [S6 test reference to be added] | Approved (S1 baseline) |
+[TABLE END]
+
+ENGINE DECOMPOSITION TEMPLATE - STUDENT ENTRY
+
+1. Requirement Clustering Sheet
+
+
+[TABLE START]
+| Cluster ID | Cluster / Responsibility Area | Requirement IDs | Common Technical Responsibility | Engine |
+| C1 | Workload Intake & Scheduling | FR-01 to FR-03, NFR-01, NFR-03, NFR-04 | Validating requests & selecting which eligible job proceeds next under current capacity | E2 |
+| C2 | Transaction-Safe Resource Allocation | FR-05, FR-06, FR-13, NFR-05 to NFR-07 | Allocating/releasing resources atomically & keeping capacity records consistent | E3 |
+| C3 | Controlled Execution & Worker Lifecycle | FR-07 to FR-10, NFR-02, NFR-03, NFR-10 | Running jobs under enforced OS-level limits, including code evaluation | E1 |
+| C4 | Monitoring, Heartbeats & Dashboard | FR-04, FR-11, FR-12, FR-15, NFR-05, NFR-09 | Tracking state, authenticating users & presenting it on a live dashboard | E4 |
+| C5 (cross-engine) | Failure Detection & Recovery | FR-12, FR-14, NFR-08 | Detecting worker failure (E4) & driving stop (E1), release (E3) & requeue (E2) | E4 (with E2, E3) |
+[TABLE END]
+
+2. Engine Decomposition Matrix - Part A
+
+
+[TABLE START]
+| Engine ID | Engine Name | Requirement Cluster(s) | Primary Technical Responsibility | Primary KPI |
+| E1 | Process Execution & Control Engine | FR-07, FR-08, FR-09, FR-10; NFR-02, NFR-03, NFR-10 | This engine is responsible for dispatching admitted jobs to worker processes, enforcing CPU, memory & time limits, stopping a running job on cancellation or after its worker failed, controlling the worker process lifecycle & performing compile, run & verdict for code-evaluation jobs. | Timeout enforcement = 99%, verdict accuracy = 99% |
+| E2 | Workload Scheduling Engine | FR-01, FR-02, FR-03; NFR-01, NFR-03, NFR-04 | This engine is responsible for validating workload requests, assigning Job IDs, maintaining the pending queue, running the capacity-sufficiency check before admission, selecting the next eligible workload using FCFS & need-based priority selection & re-inserting requeued jobs. | Scheduling wait ≤ 2 s; validation ≥ 99% |
+| E3 | Transaction-Safe Resource Allocation Engine | FR-05, FR-06, FR-13; NFR-05, NFR-06, NFR-07 | This engine is responsible for maintaining the capacity table (total, reserved & allocated per resource) & for performing allocation & release as atomic, row-locked database transactions, applying the 10% reserve rule & writing allocation & release audit records. | Over-allocation = 0; release ≤ 2 s; ≤ 90% allocated |
+| E4 | Job Monitoring & Recovery Engine | FR-04, FR-11, FR-12, FR-14, FR-15; NFR-05, NFR-08, NFR-09 | This engine is responsible for managing login & roles, recording job-state history, receiving worker heartbeats, detecting worker failure, triggering recovery (stop, release & requeue requests), monitoring host health & presenting consolidated job & resource state on a live dashboard. | Failure detection & requeue ≤ 10 s; dashboard ≤ 2 s |
+[TABLE END]
+
+2. Engine Decomposition Matrix — Part B (Inputs / Outputs / State / Mechanism)
+
+
+[TABLE START]
+| Engine | Inputs | Outputs | State/Data Owned | Core Mechanism/Algorithm |
+| E1 | Allocated job from E3 (Job ID, resource vector, time limit, workload type, payload); cancellation request from a user, forwarded by E4; heartbeats from the worker process | Terminal event (completed, failed with its reason, cancelled) to E3 & E4; verdict per test case & overall for code-evaluation jobs; heartbeats forwarded to E4 every 2 s | State of every worker process it started; execution log & output of running jobs; time-limit timers of running jobs | OS process limits (CPU share, memory cap); signal/timer-based termination; isolated compile-execute-verdict pipeline |
+| E2 | Workload request (resource vector, duration, priority, type, payload); capacity snapshot read from E3; requeue request from E4; "capacity changed" notice from E3 | Validated job record with a unique Job ID, or a field-specific rejection; admission decision (hand the job to E3, or keep it queued); requeued job back in the queue | The pending queue & its order; the active scheduling policy; retry count of each job | Queue / priority queue (min-heap); hash table; FCFS & need-based greedy selection |
+| E3 | Admitted job & its resource vector from E2; terminal event from E1; release request from E4 on worker loss; capacity snapshot request from E2 | Allocation confirmed (the job goes to E1) or refused (the job returns to E2); release confirmed & "capacity changed" notice to E2; allocatable amount of each resource | Capacity table (total, reserved & allocated amount per resource); allocation records, open & closed; allocation & release audit records | Atomic DB transaction (ACID) with row-level locking & rollback; 10% reserve rule; audit records |
+| E4 | State events from E2 (queued, admitted), E3 (allocated, released) & E1 (running, completed, failed, cancelled); heartbeats from workers, through E1; login, submit, cancel & view requests from users | Consolidated job & resource state for the dashboard; release request to E3 & requeue request to E2 when a worker is lost; authenticated request passed on to E2 or E1, or a denial with its reason | Job-state history; last-heartbeat time of each worker; user accounts, roles & sessions | Heartbeat-timeout detection; job-lifecycle state machine; HTTP/REST & WebSocket live feed; authentication & role-based access |
+[TABLE END]
+
+3. KPI Classification - System-Level vs Engine-Level
+
+
+[TABLE START]
+| Level | KPI | What It Measures / Why |
+| System-Level | Throughput ≥ 50 jobs/min (NFR-02) | Whether admission (E2), allocation (E3) & execution (E1) together sustain the target completion rate end-to-end — not any single engine alone. |
+| System-Level | End-to-end job latency (queue-in to terminal state) | The complete path a job takes across all four engines; relevant when discussing overall responsiveness, not just E2's scheduling wait. |
+| System-Level | Failure Recovery Time ≤ 10 s (NFR-08) | Spans detection (E4), stopping leftover processes (E1), release (E3) & requeue (E2) - a system-level recovery guarantee, not one engine's work alone. |
+| Engine-Level | Scheduling Waiting Time ≤ 2 s (NFR-01) | E2 alone: time from eligibility to dispatch decision. |
+| Engine-Level | Over-Allocation Count = 0 (NFR-06) | E3 alone: correctness of the allocation transaction. |
+| Engine-Level | Timeout Enforcement ≥ 99% (NFR-10) | E1 alone: correctness of its own limit-enforcement mechanism. |
+| Engine-Level | Dashboard Freshness ≤ 2 s (NFR-09) | E4 alone: its own update-propagation speed, independent of how the state was produced. |
+[TABLE END]
+
+ENGINE DESCRIPTION SHEETS
+
+ENGINE 01 - DESCRIPTION SHEET
+
+
+[TABLE START]
+| Field | Entry |
+| Engine ID | E1 |
+| Engine Name | Process Execution & Control Engine |
+| Primary Student Owner — SRN | 01FE24BCS120 |
+| Primary Student Owner — Name | Abhishek Kuri |
+| Requirement IDs | FR-07, FR-08, FR-09, FR-10, NFR-02, NFR-03, NFR-10 |
+[TABLE END]
+
+A. Engine Purpose & Description
+
+This engine takes an allocated job & runs it. It dispatches the job to a worker, enforces the CPU, memory & time limits declared at admission, handles cancellation & stops whatever a failed worker left running. For code-evaluation jobs specifically, it compiles the submission, executes it against defined test cases & produces a verdict. It exists because S0 identifies "unsafe submitted code" & "execution/resource-limit issues" (Risk R3) as real risks - a dedicated engine enforces OS-level discipline consistently for every job rather than leaving it to ad-hoc scripts.
+
+B. Technical Responsibility & Boundary
+
+
+[TABLE START]
+| Primary Responsibility | What This Engine Owns | What This Engine Does NOT Own |
+| This engine is responsible for dispatching admitted jobs to worker processes, enforcing CPU, memory & time limits, stopping a running job on cancellation or after its worker failed, controlling the worker process lifecycle & performing compile, run & verdict for code-evaluation jobs. | Worker dispatch; process lifecycle control; CPU/memory/time-limit enforcement; stopping a running job on cancellation or after its worker failed; compile, run & verdict for code-evaluation jobs | Checking or managing network connectivity (it works at the program level only); scheduling CPU time between running processes (done by the operating system inside the share E1 sets); changing a job's limits while it runs; starting a job that holds no allocation, or a second run of a job whose earlier run is not confirmed stopped |
+[TABLE END]
+
+C. Inputs, Outputs & State
+
+
+[TABLE START]
+| Inputs / Trigger | Outputs / Result | State / Data Owned |
+| Allocated job from E3 (Job ID, resource vector, time limit, workload type, payload) | Terminal event (completed, failed with its reason, cancelled) to E3 & E4 | State of every worker process it started |
+| Cancellation request from a user, forwarded by E4 | Verdict per test case & overall for code-evaluation jobs | Execution log & output of running jobs |
+| Heartbeats from the worker process | Heartbeats forwarded to E4 every 2 s | Time-limit timers of running jobs |
+[TABLE END]
+
+D. Core Technical Mechanism
+
+
+[TABLE START]
+| Algorithm / Mechanism / Rule | Why It Is Needed | Requirement(s) Supported |
+| OS-level resource limits (CPU share, memory cap) applied at dispatch | Stops one job from consuming all available CPU/RAM (S0 Risk R3) | FR-07, FR-08 |
+| Signal/timer-based termination when the declared duration is exceeded | Enforces the time-box without relying on the job to self-terminate | FR-08, NFR-10 |
+| Isolated compile → execute → compare-against-test-case pipeline | Produces a verdict while containing the effect of untrusted code | FR-09, NFR-03 |
+| Process-stop confirmation on cancellation or worker failure | Ensures a job's processes are confirmed stopped before E3 releases its resources | FR-10, FR-14 |
+[TABLE END]
+
+E. Dependencies, Failure Behaviour & KPI
+
+
+[TABLE START]
+| Interface / Dependency | Possible Failure / Boundary Case | Expected Handling / Recovery | KPI / Measurement |
+| Receives allocated jobs from E3 | Worker crashes mid-execution | No terminal event is sent. E4 detects the missed heartbeats; E1 stops what the worker left running & confirms it; then E3 releases & E2 requeues | Timeout enforcement = 99%, verdict accuracy = 99% |
+| Sends heartbeats (forwarded every 2 s) & state to E4 | Job exceeds its time or memory limit | The process is stopped, the job is classified "failed: timeout" or "failed: memory limit" & a release is requested | - |
+| Notifies E3 on completion/failure for release | Submitted code attempts to exceed its isolation boundary | Isolation controls contain the attempt; job marked failed; no host/other-job impact | - |
+[TABLE END]
+
+ENGINE 02 — DESCRIPTION SHEET
+
+
+[TABLE START]
+| Field | Entry |
+| Engine ID | E2 |
+| Engine Name | Workload Scheduling Engine |
+| Primary Student Owner — SRN | 01FE24BCS114 |
+| Primary Student Owner — Name | Sudhanv Kulkarni |
+| Requirement IDs | FR-01, FR-02, FR-03, NFR-01, NFR-03, NFR-04 |
+[TABLE END]
+
+A. Engine Purpose & Description
+
+This engine is the system's entry point. It validates every incoming workload request, creates a job record with a unique Job ID, places the job in a queue & decides - using FCFS & need-based priority - which eligible job can be admitted next. It also re-inserts requeued jobs after a worker failure. It exists because, without a single admission point, requests could be checked against capacity independently & approved inconsistently, exactly the fragmentation problem S0 identifies in the current process. It gives E3 a single, trustworthy signal: "this job is cleared to be allocated."
+
+B. Technical Responsibility & Boundary
+
+
+[TABLE START]
+| Primary Responsibility | What This Engine Owns | What This Engine Does NOT Own |
+| This engine is responsible for validating workload requests, assigning Job IDs, maintaining the pending queue, running the capacity-sufficiency check before admission, selecting the next eligible workload using FCFS & need-based priority selection & re-inserting requeued jobs. | Request validation; Job ID assignment; the pending queue; FCFS & need-based selection; the capacity-sufficiency check before admission; re-insertion of requeued jobs | Stopping a running job to make room for another (no preemption); changing the resources or the duration a user declared; ranking a job by who submitted it rather than by its need class; queueing a job again after its second retry |
+[TABLE END]
+
+C. Inputs, Outputs & State
+
+
+[TABLE START]
+| Inputs / Trigger | Outputs / Result | State / Data Owned |
+| Workload request (resource vector, duration, priority, type, payload) | Validated job record with a unique Job ID, or a field-specific rejection | The pending queue & its order |
+| Capacity snapshot read from E3 | Admission decision: hand the job to E3, or keep it queued | The active scheduling policy |
+| Requeue request from E4; "capacity changed" notice from E3 | Requeued job back in the queue | Retry count of each job |
+[TABLE END]
+
+D. Core Technical Mechanism
+
+
+[TABLE START]
+| Algorithm / Mechanism / Rule | Why It Is Needed | Requirement(s) Supported |
+| Queue holding validated jobs in arrival order | Baseline FCFS ordering needs a simple ordered structure | FR-01, FR-02 |
+| Priority queue / min-heap keyed on need class (then arrival order) | Enables the need-based policy to pick a higher need class that fits over strict arrival order | FR-01 |
+| Admission rule comparing the job's resource vector to allocatable (non-reserved) capacity | Prevents sending unallocatable jobs into the transaction path | FR-03, NFR-01 |
+| Hash table keyed on Job ID | Gives constant-time lookup of job records & per-job retry counts | FR-02, FR-14 |
+[TABLE END]
+
+E. Dependencies, Failure Behaviour & KPI
+
+
+[TABLE START]
+| Interface / Dependency | Possible Failure / Boundary Case | Expected Handling / Recovery | KPI / Measurement |
+| Reads capacity snapshot from E3 | The snapshot is old at the moment of the decision | E3's check inside the transaction is final; E2's decision is advisory & a refused job returns to its place in the queue | Scheduling wait ≤ 2 s; validation ≥ 99% |
+| Hands admitted job to E3 | No queued job fits the free capacity | Jobs stay queued & are checked again on the next release event or cycle | - |
+| Receives requeue request from E4 | Worker failure requires a job to re-enter scheduling | Job is reinserted into the queue per policy; it is not queued again after its second retry | Contributes to NFR-08 (failure recovery ≤ 10 s) |
+[TABLE END]
+
+ENGINE 03 - DESCRIPTION SHEET
+
+
+[TABLE START]
+| Field | Entry |
+| Engine ID | E3 |
+| Engine Name | Transaction-Safe Resource Allocation Engine |
+| Primary Student Owner — SRN | 01FE24BCS005 |
+| Primary Student Owner — Name | Sagar Narasannavar |
+| Requirement IDs | FR-05, FR-06, FR-13, NFR-05, NFR-06, NFR-07 |
+[TABLE END]
+
+A. Engine Purpose & Description
+
+This engine owns the capacity record for CPU, RAM & GPU/VRAM & is the only engine allowed to change it. It converts an admission decision from E2 into an atomic allocation transaction & later converts a completion/failure/timeout/cancellation signal from E1/E4 into an atomic release transaction. It exists because S0 identifies "independent checks that can over-promise or double-allocate resources" as a core problem — a single transactional owner of capacity is the only way to guarantee concurrent requests cannot both succeed against the same limited resource.
+
+B. Technical Responsibility & Boundary
+
+
+[TABLE START]
+| Primary Responsibility | What This Engine Owns | What This Engine Does NOT Own |
+| This engine is responsible for maintaining the capacity table (total, reserved & allocated per resource) & for performing allocation & release as atomic, row-locked database transactions, applying the 10% reserve rule & writing allocation & release audit records. | The capacity table (total, reserved & allocated per resource); allocation & release transactions; row-level locking; the 10% reserve rule; allocation & release audit records | Granting part of a request (all or nothing); allocating from the 10% reserve; releasing an allocation before the job's processes are confirmed stopped; booking capacity for a later time; editing an audit record after it is committed |
+[TABLE END]
+
+C. Inputs, Outputs & State
+
+
+[TABLE START]
+| Inputs / Trigger | Outputs / Result | State / Data Owned |
+| Admitted job & its resource vector from E2 | Allocation confirmed (the job goes to E1) or refused (the job returns to E2) | Capacity table: total, reserved & allocated amount per resource |
+| Terminal event from E1; release request from E4 on worker loss | Release confirmed; "capacity changed" notice to E2 | Allocation records, open & closed |
+| Capacity snapshot request from E2 | Allocatable amount of each resource | Allocation & release audit records |
+[TABLE END]
+
+D. Core Technical Mechanism
+
+
+[TABLE START]
+| Algorithm / Mechanism / Rule | Why It Is Needed | Requirement(s) Supported |
+| Single atomic DB transaction wrapping allocation (check + commit) | Prevents partial/inconsistent allocation state | FR-05, NFR-05 |
+| Row-level locking on the capacity rows during allocation | Ensures two concurrent requests cannot both claim the same last unit | FR-05, NFR-06 |
+| 10% reserve rule enforced inside the allocation check | Keeps a safety margin for the host outside normal allocation | FR-05, NFR-06 |
+| Atomic release transaction after process termination is confirmed | Guarantees prompt, consistent return of capacity | FR-13, NFR-07 |
+| Audit record written in the same transaction as allocation/release | Guarantees every allocation & release event is recorded | FR-06, NFR-05 |
+[TABLE END]
+
+E. Dependencies, Failure Behaviour & KPI
+
+
+[TABLE START]
+| Interface / Dependency | Possible Failure / Boundary Case | Expected Handling / Recovery | KPI / Measurement |
+| Receives admitted jobs from E2 | E2's snapshot was old & the capacity is gone | The check inside the transaction fails; rollback; the job returns to E2 | Over-allocation = 0; release ≤ 2 s; ≤ 90% allocated |
+| Notified by E1 (terminal event) & E4 (worker loss) to trigger release | The terminal event never arrives (worker crash) | E4's failure detection requests the release | Resource release time ≤ 2 s (NFR-07) |
+| Writes to the audit log | Audit write fails independently of the allocation write | Audit write is part of the same transaction as allocation/release, so both succeed or both roll back | Allocation/release consistency error count = 0 (NFR-05) |
+[TABLE END]
+
+ENGINE 04 — DESCRIPTION SHEET
+
+
+[TABLE START]
+| Field | Entry |
+| Engine ID | E4 |
+| Engine Name | Job Monitoring & Recovery Engine |
+| Primary Student Owner — SRN | 01FE24BCS034 |
+| Primary Student Owner — Name | Aniruddh Naik |
+| Requirement IDs | FR-04, FR-11, FR-12, FR-14, FR-15, NFR-05, NFR-08, NFR-09 |
+[TABLE END]
+
+A. Engine Purpose & Description
+
+This engine is the system's source of truth for "what is happening right now." It authenticates users & enforces roles, tracks every job's & resource's state, listens for worker heartbeats, detects failure when heartbeats stop & triggers recovery by requesting a release from E3 & a requeue from E2. It also monitors host health & drives the dashboard so students, faculty & administrators see consistent, near-real-time status. It exists because S0 names "monitoring & results distributed across tools" as a problem - without one engine unifying state, information would stay as fragmented as in the AS-IS process.
+
+B. Technical Responsibility & Boundary
+
+
+[TABLE START]
+| Primary Responsibility | What This Engine Owns | What This Engine Does NOT Own |
+| This engine is responsible for managing login & roles, recording job-state history, receiving worker heartbeats, detecting worker failure, triggering recovery (stop, release & requeue requests), monitoring host health & presenting consolidated job & resource state on a live dashboard. | Login & roles; job-state history; heartbeat reception & failure detection; the recovery trigger (stop, release & requeue requests), also at start; host health; the dashboard & its live feed | Applying a state change outside the defined transitions; requeueing a job before its release is confirmed; acting on a heartbeat that arrives after the worker was declared failed; showing a student the jobs of other users |
+[TABLE END]
+
+C. Inputs, Outputs & State
+
+
+[TABLE START]
+| Inputs / Trigger | Outputs / Result | State / Data Owned |
+| State events from E2 (queued, admitted), E3 (allocated, released) & E1 (running, completed, failed, cancelled) | Consolidated job & resource state for the dashboard | Job-state history |
+| Heartbeats from workers, through E1 | Release request to E3 & requeue request to E2 when a worker is lost | Last-heartbeat time of each worker |
+| Login, submit, cancel & view requests from users | Authenticated request passed on to E2 or E1, or a denial with its reason | User accounts, roles & sessions |
+[TABLE END]
+
+D. Core Technical Mechanism
+
+
+[TABLE START]
+| Algorithm / Mechanism / Rule | Why It Is Needed | Requirement(s) Supported |
+| Finite-state model for job lifecycle (queued → running → completed/failed/cancelled → released) | Gives every engine & the dashboard one agreed vocabulary for job status | FR-11 |
+| Heartbeat-timeout rule (no heartbeat for 6 s ⇒ worker failed) | Detects failures without needing the worker to self-report | FR-12, NFR-08 |
+| Recovery sequence: stop (E1) → release (E3) → requeue (E2), at most 2 retries, reconcile at platform start | Ensures a failed job never holds resources & is requeued only after release is confirmed | FR-14, NFR-08 |
+| Push/poll update path (HTTP/REST, WebSocket) to the dashboard with a freshness bound | Keeps visible state close to the actual backend state | FR-11, NFR-09 |
+| Authentication & role-based access | Restricts actions & job visibility per user role | FR-15 |
+| Host-health check that pauses admissions | Prevents new admissions while the host or backend is unhealthy | FR-04 |
+[TABLE END]
+
+E. Dependencies, Failure Behaviour & KPI
+
+
+[TABLE START]
+| Interface / Dependency | Possible Failure / Boundary Case | Expected Handling / Recovery | KPI / Measurement |
+| Receives heartbeats/events from E1 | Heartbeats stop for 6 s | The worker is marked failed; a release is requested from E3, then a requeue from E2 | Failure detection & requeue ≤ 10 s; dashboard ≤ 2 s |
+| Reads allocation/release events from E3 | An event arrives late or out of order | Events are ordered by timestamp; a transition the state model does not allow is logged & not applied | Dashboard freshness ≤ 2 s (NFR-09) |
+| Sends requeue request to E2 | Requeue target has no available capacity | Job re-enters the queue & waits for the next eligible cycle (handled by E2) | Job state tracking accuracy ≥ 99% (NFR-05) |
+[TABLE END]
+
+REFERENCES
+
+References used in this workbook
+
+
+[TABLE START]
+| Ref. | Source |
+| [R1] | J. Nielsen, "Response Times: The 3 Important Limits", Nielsen Norman Group, 1993. Limits of 0.1 s, 1 s and 10 s for perceived response. |
+| [R2] | S. Nadas (Ed.), "Virtual Router Redundancy Protocol (VRRP) Version 3 for IPv4 and IPv6", RFC 5798, IETF, March 2010. Master_Down_Interval = 3 × Master_Adver_Interval + Skew_Time. |
+| [R3] | PostgreSQL Documentation, Chapter 13 "Concurrency Control": transaction isolation and explicit row-level locking (also cited in S0). |
+| [R4] | Linux Kernel Documentation, "Control Group v2": CPU and memory controllers (also cited in S0). |
+| [R5] | Slurm Workload Manager Documentation: queueing, resource allocation and scheduling in shared computing (also cited in S0). |
+| [R6] | A. Verma, L. Pedrosa, M. Korupolu, D. Oppenheimer, E. Tune, J. Wilkes, "Large-scale cluster management at Google with Borg", EuroSys 2015. |
+| [R7] | T. D. Chandra, S. Toueg, "Unreliable failure detectors for reliable distributed systems", Journal of the ACM 43(2), 1996. |
+| [R8] | G. Candea, A. Fox, "Crash-Only Software", 9th Workshop on Hot Topics in Operating Systems (HotOS IX), USENIX, 2003. |
+[TABLE END]
+

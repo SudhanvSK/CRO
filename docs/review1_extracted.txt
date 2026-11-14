@@ -1,0 +1,380 @@
+# Extracted content from docs/review1.docx
+
+STAGE S0
+
+Problem Definition & Need Identification
+
+Consolidated Evidence — Steps 1 through 7, in working order
+
+
+[TABLE START]
+| Team Number: | 10 |
+| Theme Number: | 11 – Concurrent Resource Orchestration & Transaction-Safe Monitoring |
+| Artefact Name: | Computing Resource Allocation & Utilization Orchestration System |
+| Team Members: | 1. Sagar Narasannavar – 01FE24BCS0052. Aniruddh Naik – 01FE24BCS0343. Sudhanv Kulkarni – 01FE24BCS1144. Abhishek Kuri – 01FE24BCS120 |
+| Guide Name: | Dr. Vijayalakshmi M. |
+[TABLE END]
+
+Order of Work — What Gets Done First
+
+This pack is sequenced in the order the work actually happens: understand the problem and its people first, map the current process, translate observations into needs and objectives, then bound the scope and check it's achievable.
+
+1.  The Problem - current situation, observed issue, why existing approach is inadequate
+
+2.  Who Is Involved - stakeholder role, need, difficulty faced, expected benefit
+
+3.  How It Works Today - current process before the proposed system: actors, steps, pain points
+
+4.  Problem & Goals - one concise computing problem, bounded and evidence-supported, plus the objectives it drives
+
+5.  What's Included - in-scope and out-of-scope items; avoid unrealistic feature expansion
+
+6.  Can We Do This - technical/operational feasibility, constraints, and initial risks
+
+7.  What Could Go Wrong - project-level risks and mitigation, revisited at later gates
+
+
+[TABLE START]
+| Step 1 of 7 - THE PROBLEMStage S0 — Problem Definition & Need Identification │ General, Theme-Independent |
+[TABLE END]
+
+Foundational Courses
+
+
+[TABLE START]
+| SI.No. | Course | Core Concepts |
+| 1. | Computer Networks | Client–server architecture — The web client, API gateway, and workers communicate with each other through a network.HTTP/HTTPS and REST — REST APIs over HTTPS are used to submit jobs, check their status, and retrieve results.TCP / reliable communication — TCP ensures that messages between the API and database are delivered reliably and in the correct order.WebSockets — WebSockets send live job-status and dashboard updates to users without continuous polling.Heartbeats and timeouts — Workers regularly send signals to show they are active. If a signal is not received within a set time, the system detects a possible worker failure. |
+| 2. | Discrete Mathematical Structures | Sets — Sets are used to represent queued jobs and available resources for checking whether a job can be accepted.Relations — A relation connects each job to the resources assigned to it.Functions — A function checks whether the available resources are sufficient for a job.Partial / total orders — Jobs are ordered based on their priority and arrival time to decide which job runs first.Graphs — Graphs represent relationships between jobs and resources, including dependencies and conflicts.Propositional logic — Logical conditions check whether all the resources required by a job are available before allocation. |
+| 3. | Data Structures & Algorithms | Queue — Stores jobs that are waiting to be scheduled and executed.Priority Queue / Min-Heap — Helps select the next job based on priority and scheduling rules.Hash Tabes — Provide fast lookup of jobs and resource-allocation records using job IDs.Sorting and Searching — Used to arrange jobs by priority or resource requirements and to find job records or execution history.Greedy Scheduling — Selects an eligible job using the currently available resources, with performance compared against FCFS scheduling.Complexity Analysis — Helps choose efficient data structures and evaluate the time and memory required by scheduling operations. |
+| 4. | Database Management Systems | Database Design and Normalization — Separates users, jobs, resources, allocations, and audit records into well-structured tables to reduce duplicate data.Transactions and ACID Properties — Ensures that resource allocation, release, and result updates are completed safely and consistently.Concurrency Control — Prevents multiple jobs from allocating the same resource at the same time.Row-Level Locking — Locks a resource record during allocation so that when two jobs request the last available GPU, only one can allocate it successfully.Recovery — Uses transaction rollback and reconciliation to restore a consistent state when an operation fails.Audit Logging — Records resource allocations, releases, and job-status changes in an audit table for tracking and review. |
+| 5. | Operating Systems | Processes and Threads — Each workload runs as a separate process managed by the worker system.CPU Scheduling — The operating system schedules CPU time, while the platform controls the CPU resources assigned to each job.Memory Management — Memory limits are applied to each job to prevent one workload from using all the available RAM.Process Synchronization — Coordinates workers when they access shared resources such as logs and temporary files.Process Isolation — Runs each workload in an isolated environment. Linux cgroups and namespaces can be used to control resources and provide isolation.Termination, Signals, and Timeouts — Uses operating system signals to stop jobs that exceed their time limits or are cancelled. |
+| 6. | Web Technologies | Frontend Interface — Provides submission forms, job-status views, and dashboards for students, faculty, and administrators.Backend REST/JSON APIs — Connect the frontend with the system and handle job submission, status checking, and result retrieval.Authentication and Authorization — Verifies user identity and controls access based on user roles before a request enters the queue.Forms and Input Validation — Checks submitted code, resource requirements, and test inputs before creating a job.Dynamic Dashboards — Displays current job statuses and resource usage for monitoring the system.WebSockets / Live Updates — Sends real-time job-status changes to the dashboard as jobs move through different stages. |
+[TABLE END]
+
+2. Existing Problem / Current Situation
+
+Describe the real-world problem or gap as it exists today. What currently happens, and where does it fall short?
+
+
+[TABLE START]
+| A shared departmental computing server may receive many concurrent and heterogeneous requests from students, faculty, and automated workloads. These jobs may require different amounts of CPU, RAM, GPU/VRAM, and execution time. When resources are managed through separate tools, manual checks, or simple first-come-first-served allocation, problems such as resource contention, long waiting times, over-allocation, inconsistent records, and stuck jobs may occur.The existing problem is the lack of a unified mechanism for coordinating concurrent workloads, allocating limited computing resources safely, and maintaining consistent execution and monitoring records. Resource allocation, job scheduling, execution monitoring, failure handling, and resource release need to work together to support reliable and efficient sharing of the available computing resources.Code evaluation is included as one representative workload within the system. It demonstrates how a job can be queued, allocated resources, executed under operating system controls, monitored, and recorded transactionally. |
+[TABLE END]
+
+3. Who Is Affected
+
+Briefly name the affected users/groups. (Full stakeholder detail belongs in the separate Stakeholder Analysis document.)
+
+
+[TABLE START]
+| Students, faculty, technical staff and administrators, and the shared-server owner are the main groups affected by the project.Students and faculty: Use the system to submit and manage workload requests.Technical staff and administrators: Maintain, monitor, and oversee the computing environment.Shared-server owner: Provides and manages the shared computing resources. |
+[TABLE END]
+
+4. Why the Existing Approach Is Inadequate
+
+Explain specifically what is missing, slow, error-prone, manual, or unreliable about the current approach.
+
+
+[TABLE START]
+| The existing approach may distribute request submission, resource checking, execution, monitoring, and result recording across different tools or manual steps. It may lack a centralized job queue, a unified resource-status view, safe allocation and release operations, controlled execution, and centralized job monitoring.During concurrent access, multiple requests may compete for the same limited resources, leading to allocation conflicts, delays, or incorrect resource records. Additionally, failed workers and timed-out jobs may leave outdated resource or execution states if proper recovery and cleanup mechanisms are not available. |
+[TABLE END]
+
+5. Evidence That This Problem Is Real
+
+List observations, informal surveys, interviews, existing data, or references that support the problem's existence — not assumptions.
+
+
+[TABLE START]
+| Slurm Documentation: Provides external evidence of the use of queueing, resource allocation, and scheduling in shared computing environments.Linux cgroups v2 Documentation: Supports the use of operating-system-level resource control and process isolation.PostgreSQL Documentation: Supports the use of transaction isolation and locking for managing concurrent database updates.Our evidence sources include the supplied technical blueprint and official online documentation from established technologies such as Slurm, the Linux kernel cgroups documentation, and PostgreSQL. We referred to these resources to understand established approaches to scheduling, resource control, isolation, and transaction safety |
+[TABLE END]
+
+6. Sources / References
+
+Cite where your evidence came from (people consulted, documents reviewed, existing systems observed, etc.).
+
+
+[TABLE START]
+| Slurm Workload Manager Documentation — Provides information about workload management, resource allocation, and scheduling.Linux Kernel Documentation — Control Group v2, covering operating-system-level resource control and isolation.PostgreSQL Documentation — Covers transaction isolation and row-level locking for concurrent database operations.Project Assumption — An illustrative benchmark configuration of 32 CPU cores/vCPUs, 128 GB RAM, and 2 GPUs with 16 GB VRAM each. This configuration is used for project planning and testing; it is not claimed to represent verified institutional hardware. |
+[TABLE END]
+
+
+[TABLE START]
+| Step 2 of 7 - WHO IS INVOLVEDStage S0 — Problem Definition & Need Identification │ General, Theme-Independent |
+[TABLE END]
+
+1. Stakeholder Table
+
+List every distinct group or role that interacts with, is affected by, or has an interest in this problem/system. Add rows as needed.
+
+
+[TABLE START]
+| Stakeholder | Role / Description | Needs & Expectations | Current Pain Points | Influence (H/M/L) |
+| Students | Submit code or computational jobs; view queue, status and results. | Predictable access, transparent status and reliable results. | Waiting, unclear resource availability, failed/stuck jobs. | H |
+| Faculty | Create or supervise workloads; review submissions and monitor activity. | Centralized control, fair access and visibility. | Separate tools and limited consolidated monitoring. | H |
+| Technical staff / Admin | Maintain server, workers, database and configuration. | Safe utilization, failure visibility and recoverability. | Manual diagnosis and inconsistent state after failures. | H |
+| Shared-server owner | Provides or governs the shared computational resource. | Controlled capacity use and auditable allocation. | Risk of over-allocation, idle capacity or misuse. | H |
+| Project team | Designs, implements and evaluates the prototype. | Clear scope, measurable results and course integration. | Limited time, hardware and institution-specific evidence. | M |
+| Course evaluators / Guide | Reviews relevance, feasibility, evidence and learning. | Traceable decisions and independently explainable design. | Risk of overcomplicated or unsupported claims. | M |
+| Automated workload sources | Generate simulated concurrent requests for testing. | Repeatable workload submission and measurable outcomes. | Unrealistic load assumptions or incomplete telemetry. | L |
+[TABLE END]
+
+2. Primary vs. Secondary Stakeholders
+
+Primary: directly use or are directly affected by the system. Secondary: indirectly involved (e.g., administrators, oversight bodies).
+
+
+[TABLE START]
+| Primary Stakeholders | Secondary Stakeholders |
+| Students | Project team |
+| Faculty | Course guide / evaluators |
+| Technical staff / administrators | Department or institution management |
+| Shared-server owner | Future infrastructure or security reviewers |
+[TABLE END]
+
+3. Key Insight Summary
+
+In 3–5 sentences, summarize what the stakeholder analysis reveals about whose needs the system must prioritize.
+
+
+[TABLE START]
+| The system must prioritize safe, predictable, and fair access to computing resources for students and faculty, while providing technical staff with a reliable view of resource capacity, job status, and failures. The shared-server owner needs protection against over-allocation and uncontrolled workloads. The project must remain a bounded and measurable prototype that demonstrates foundational course concepts without claiming production-scale cloud orchestration. These stakeholder needs should be reflected in the project’s requirements and evaluation criteria. |
+[TABLE END]
+
+
+[TABLE START]
+| Step 3 of 7 - HOW IT WORKS TODAYStage S0 — Problem Definition & Need Identification │ General, Theme-Independent |
+[TABLE END]
+
+1. Current Process — Narrative Summary
+
+Describe, in plain language, how the process/task is currently carried out from start to finish.
+
+
+[TABLE START]
+| In the generalized current process, a user submits a code or computational request through an available interface or requests access to a machine or resource. Resource availability is checked separately, and a suitable machine or resource is selected for executing the workload using a local or application-specific tool. Job monitoring and result recording may be performed through separate methods.After the workload is completed, the user or operator releases the allocated resources or closes the session. If a job exceeds its time limit, uses excessive memory, or experiences worker failure, recovery may require manual intervention. This is a generalized baseline and must be validated against the department’s actual process before being treated as an institution-specific description. |
+[TABLE END]
+
+2. Step-by-Step Workflow Table
+
+Break the current process into individual steps. Add or remove rows as needed.
+
+
+[TABLE START]
+| Step No. | Actor / Role | Action Performed | Tool / System Used | Pain Point Observed |
+| 1 | Student / faculty | Submit code, experiment or computational request. | Web form, email, local tool or separate interface | No common request format or unified job record. |
+| 2 | User / operator | Check whether a machine, CPU, RAM or GPU is available. | Manual check, local dashboard or informal communication | Availability may become outdated during concurrent requests. |
+| 3 | Operator / user | Select a machine, time slot or execution environment. | Manual allocation or application-specific configuration | Different workloads have different resource needs; conflicts may occur. |
+| 4 | Worker / user | Run the workload or compile and execute code. | Local process, script, IDE or execution machine | Limits and isolation may differ between workload types. |
+| 5 | User / operator | Observe progress and resource use. | Separate monitoring commands/tools | No single view of queued, running, failed and completed jobs. |
+| 6 | User / faculty | Record result, verdict or completion status. | Manual record, separate database or application output | Result and resource state may not be atomically linked. |
+| 7 | Operator / system | Release resources and handle failure/timeout. | Manual cleanup or application-specific recovery | Stale allocations, stuck jobs and delayed reuse are possible. |
+[TABLE END]
+
+3. Workflow Diagram
+
+Attach or paste a flowchart / swim lane diagram of the AS-IS process here (insert image after printing/exporting, or paste into this space in the digital copy).
+
+AS-IS - What happens now?
+
+TO-BE - What should happen after our project is implemented?
+
+4. Bottlenecks & Inefficiencies Identified
+
+Summarize the key weaknesses in the current workflow that the proposed system should address.
+
+
+[TABLE START]
+| The generalized current workflow has several potential weaknesses, including:Fragmented request handling: Job submission, resource checking, execution, and monitoring may be managed through separate tools.Outdated availability checks: Resource availability may change between checking and allocation.Resource contention: Multiple jobs may compete for limited CPU, RAM, GPU, or other resources.Lack of atomic allocation and release: Resource updates may become inconsistent when concurrent requests are handled.Inconsistent monitoring: Job status and resource usage may not be visible through a unified monitoring system.Execution and resource-limit issues: Workloads may not have consistent controls for execution time and memory usage.Manual failure recovery: Failed workers, timed-out jobs, or incomplete operations may require manual intervention.Delayed resource reuse: Resources may not be released and reassigned promptly after a job finishes.The proposed project will address these potential weaknesses through a bounded resource-orchestration workflow that combines scheduling, transaction-safe allocation and release, controlled execution, monitoring, and failure recovery. The system will be evaluated using measurable, simulation-based scenarios. These bottlenecks represent a generalized baseline and should be validated against the department’s actual workflow before being treated as confirmed institutional findings. |
+[TABLE END]
+
+
+[TABLE START]
+| Step 4 of 7 - PROBLEM & GOALSStage S0 — Problem Definition & Need Identification │ General, Theme-Independent |
+[TABLE END]
+
+1. Observed Problems → Underlying Needs
+
+For every observed problem, state the evidence/source behind it, the underlying need it points to, and which stakeholder(s) it affects. Add rows as needed.
+
+
+[TABLE START]
+| Observed Problem | Evidence / Source | Underlying Need | Linked Stakeholder(s) |
+| Concurrent requests can compete for limited CPU/RAM/GPU capacity. | Blueprint; shared-resource systems references; project load-test assumption. | A common admission and scheduling process that respects current capacity. | Students, faculty, server owner |
+| Independent checks can over-promise or double-allocate resources. | Blueprint discussion of transaction-safe allocation and row locking. | Atomic, consistent allocation and release operations. | Server owner, technical staff, users |
+| Heterogeneous jobs need different resource quantities and durations. | Project workload model and blueprint workload profiles. | Explicit resource vectors and resource-aware scheduling. | Students, faculty, project team |
+| Worker failure or timeout can leave jobs and resources in stale states. | Blueprint failure, timeout and recovery scenarios. | Heartbeats, failure detection, cleanup and requeue/recovery. | Technical staff, users |
+| Monitoring and results may be distributed across tools. | Blueprint architecture and monitoring requirements. | Unified job/resource state and auditable result persistence. | Faculty, technical staff, evaluators |
+| Executable code requires controlled execution. | Blueprint controlled-worker and cgroups/container discussion. | OS-level limits, isolation and termination for representative code jobs. | Students, faculty, server owner |
+[TABLE END]
+
+2. Prioritization
+
+Rank the needs above by importance/urgency, and briefly justify the ranking.
+
+
+[TABLE START]
+| Priority 1 - Prevent over-allocation and inconsistent state because correctness and safe resource use are foundational.Priority 2 - Provide reliable scheduling and admission control because heterogeneous concurrent requests otherwise create avoidable waiting and contention.Priority 3 - Detect failures and release resources because stuck jobs reduce availability and affect other users.Priority 4 - Provide unified monitoring and auditable results because users and administrators need trustworthy visibility.Priority 5 - Demonstrate controlled code evaluation as a representative workload because it provides a concrete test of queueing, isolation, limits and result persistence. |
+[TABLE END]
+
+3. Problem Statement
+
+State the single, concise computing problem this project solves — bounded, evidence-supported, and free of solution language.
+
+
+[TABLE START]
+| Shared computing environments face challenges in managing concurrent and heterogeneous workloads that compete for limited CPU, RAM, and GPU/VRAM resources. Without a unified orchestration mechanism, resource allocation, job execution, monitoring, and failure recovery may become inconsistent, resulting in resource contention, over-allocation, delays, and inefficient resource utilization.This project aims to develop a bounded prototype for concurrent resource orchestration and transaction-safe monitoring that coordinates workload requests, manages resource allocation and release, supports controlled execution, handles failures, and maintains consistent and observable job and resource states. Code evaluation is included as one representative workload within the system. |
+[TABLE END]
+
+4. Project Objectives
+
+State 4–6 clear, measurable objectives this project aims to achieve, based on the needs above. Each should be specific enough to later map to a requirement or deliverable.
+
+
+[TABLE START]
+| Accept and validate workload requests by representing each request with CPU, RAM, GPU/VRAM, execution duration, and priority requirements.Implement a queue-based scheduling system with at least two scheduling policies, such as First-Come, First-Served (FCFS) and resource-aware or priority-based scheduling, and compare their performance.Ensure transaction-safe resource allocation and release so that concurrent requests cannot over-allocate available computing resources or create inconsistent allocation records.Execute workloads under operating system controls for process management, memory limits, execution timeouts, and isolation, with code evaluation included as one representative workload.Monitor job and resource states throughout the workload lifecycle and provide an observable view of queued, running, completed, failed, and released jobs.Handle failures and evaluate system performance by detecting worker failures, recovering or requeuing affected jobs, and measuring waiting time, throughput, resource utilization, allocation consistency, and recovery time. |
+[TABLE END]
+
+5. KPIs
+
+
+[TABLE START]
+| The Request Validation Success Rate should be at least 99%, meaning almost all valid workload requests are correctly accepted and created.The Scheduling Waiting Time should be 2 seconds or less for jobs waiting to be scheduled.The Throughput should be at least 50 successfully completed jobs per minute under the defined benchmark workload.The CPU Resource Utilization should reach at least 70% under the defined benchmark workload.The RAM Resource Utilization should reach at least 60% under the defined benchmark workload.The GPU/VRAM Utilization should reach at least 60% when GPU workloads are active.The Over-Allocation Count should be zero, meaning no job should receive more resources than are available.The Allocation and Release Consistency Error Count should be zero, meaning no duplicate, missing, or inconsistent resource records should occur.The Resource Release Time should be 2 seconds or less after a job completes or fails.The Failure Recovery Time should be 10 seconds or less from detecting a worker failure to recovery or requeue.The Monitoring Freshness should be 2 seconds or less, meaning dashboard updates should reflect job or resource changes within two seconds.The Job State Tracking Accuracy should be at least 99% for states such as queued, running, completed, failed, and released.The Timeout Enforcement Accuracy should be 100% in controlled tests, ensuring jobs exceeding their limits are correctly terminated and classified.The Resource Leak Count should be zero, meaning resources should not remain allocated after job completion or failure.The Scheduling Policy Comparison should compare FCFS and resource-aware scheduling using waiting time, throughput, and resource utilization.The Code-Evaluation Verdict Accuracy should be 100% on the defined reference test set. |
+[TABLE END]
+
+
+[TABLE START]
+| Step 5 of 7 - WHAT'S INCLUDEDStage S0 — Problem Definition & Need Identification │ General, Theme-Independent |
+[TABLE END]
+
+1. In-Scope
+
+List what the system WILL do / include within this semester's project.
+
+
+[TABLE START]
+| # | In-Scope Item |
+| 1 | CPU, RAM and GPU/VRAM resource modelling for concurrent jobs. |
+| 2 | Request validation, job creation, queueing and at least two scheduling policies. |
+| 3 | Resource-aware admission checks using explicit resource vectors. |
+| 4 | Single-database ACID allocation, release, job state and audit records. |
+| 5 | Controlled worker execution, monitoring, heartbeats and failure/requeue handling. |
+| 6 | Code evaluation as one workload: compile, run, test, verdict and resource release. |
+[TABLE END]
+
+2. Out-of-Scope
+
+List what the system explicitly will NOT do / include — this prevents scope creep later.
+
+
+[TABLE START]
+| # | Out-of-Scope Item | Reason for Exclusion |
+| 1 | Production-grade cloud orchestration or Kubernetes replacement | Beyond a 15-week four-member prototype and requires enterprise infrastructure. |
+| 2 | Large multi-node distributed cluster and distributed transactions | The prototype uses a single-server or locally simulated environment and one relational database. |
+| 3 | Learning-based or research-level scheduling | The project focuses on foundational scheduling, resource constraints and measurable comparison. |
+| 4 | AI proctoring, facial analysis and full plagiarism detection | Not necessary for the core orchestration problem and introduces scope, privacy and validation complexity. |
+| 5 | Commercial security certification or compliance audit | The project will implement basic role and isolation controls, not formal certification. |
+| 6 | Verified claims about institutional hardware or incident rates | Hardware and local evidence must be confirmed separately; assumptions will be labelled. |
+[TABLE END]
+
+3. Assumptions
+
+List anything assumed to be true for planning purposes (e.g., available data, user access, environment).
+
+
+[TABLE START]
+| Assumptions:• A single-server or locally simulated environment is available for benchmarking.• The benchmark configuration may use 32 CPU cores/vCPUs, 128 GB RAM and 2 GPUs with 16 GB VRAM each as illustrative parameters only.• Synthetic workloads can represent CPU-intensive, memory-intensive, GPU-intensive, mixed and code-evaluation jobs.• A relational database, worker processes and a web/API layer can be configured by the team.• A minimum 10% reserve of CPU, RAM, and GPU/VRAM capacity will be maintained as a safety buffer and will not be allocated to normal workloads. |
+[TABLE END]
+
+4. Constraints
+
+List known limitations — time, team size, technology, data availability, etc.
+
+
+[TABLE START]
+| Constraints:• Four-member team and approximately 15-week semester.• Limited access to verified institutional hardware, logs and user data.• GPU availability may be limited; GPU behaviour may require simulation or reduced-scale testing.• Secure code execution requires careful isolation and testing.• The prototype must remain understandable through foundational course concepts.• Performance targets are planned evaluation criteria, not achieved results. |
+[TABLE END]
+
+
+[TABLE START]
+| Step 6 of 7 - CAN WE DO THISStage S0 — Problem Definition & Need Identification │ General, Theme-Independent |
+[TABLE END]
+
+1. Technical Feasibility
+
+Assess whether the team has (or can acquire) the technical skills, tools, and technology needed.
+
+
+[TABLE START]
+| Aspect | Assessment | Justification |
+| Software / technical skills | Go with modifications | The team has relevant C/C++, Python, web, DBMS, OS and networking exposure. Container/cgroup and transaction mechanisms will be implemented incrementally with a local simulation fallback. |
+| Operational environment | Go with modifications | The system can operate as a departmental prototype with synthetic requests and a controlled local worker pool. Real institutional deployment is not assumed. |
+| 15-week timeline | Go with modifications | The minimum viable system will prioritize queueing, resource vectors, transaction-safe allocation, worker control, monitoring and a small dashboard. Advanced features remain excluded. |
+| Hardware / people / data | Go with modifications | CPU and RAM simulation is feasible on ordinary systems; GPU tests depend on availability. Team roles can be divided across API/DB, scheduler/resource manager, OS/worker control and dashboard/testing. |
+[TABLE END]
+
+2. Operational Feasibility
+
+Assess whether the proposed system will realistically work within the target environment/users.
+
+
+[TABLE START]
+| Operational feasibility is acceptable for a controlled prototype rather than immediate institutional deployment. The system will use synthetic and benchmark workloads, clear user roles, a bounded worker pool and a dashboard. Any real deployment would require administrator approval, verified hardware information, security review and operational procedures. |
+[TABLE END]
+
+3. Time Feasibility
+
+Assess whether the scope is achievable within the semester timeline (15 weeks).
+
+
+[TABLE START]
+| The scope is feasible within 15 weeks only if the team implements a minimum viable orchestration pipeline first: request → queue → scheduling → admission → transactional allocation → controlled execution → monitoring → release. Code evaluation, failure recovery and dashboard features will be added as representative demonstrations after the core pipeline works. |
+[TABLE END]
+
+4. Resource Feasibility
+
+Assess team size, skill distribution, and access to any needed data/hardware/software.
+
+
+[TABLE START]
+| The project requires four members with shared responsibility for database/API, scheduling/resource management, OS-level execution/monitoring, and web interface/testing. The team should use synthetic workload generators and a local or simulated resource pool if verified GPU hardware or institutional logs are unavailable. |
+[TABLE END]
+
+5. Overall Feasibility Conclusion
+
+State a clear go / go-with-modifications / no-go conclusion, with reasoning.
+
+
+[TABLE START]
+| Go with modifications. The core orchestration and transaction-safe monitoring prototype is achievable within the semester when the team avoids production-scale distributed infrastructure, advanced AI scheduling, proctoring and other optional features. The project’s claims should be limited to measured results from the chosen benchmark environment, and institution-specific evidence should be collected before making local operational claims. |
+[TABLE END]
+
+
+[TABLE START]
+| Step 7 of 7 - WHAT COULD GO WRONGStage S0 — Problem Definition & Need Identification │ General, Theme-Independent |
+[TABLE END]
+
+1. Project-Level Risks
+
+Identify risks that could affect the project at this early stage — technical, resource, scope, or timeline related. Add rows as needed.
+
+
+[TABLE START]
+| Risk ID | Risk Description | Category | Likelihood (H/M/L) | Impact (H/M/L) | Mitigation Strategy |
+| R1 | GPU hardware may be unavailable or insufficient for the assumed benchmark. | Resource | M | H | Provide a CPU/RAM simulation path; verify GPU availability early; use smaller GPU jobs when available. |
+| R2 | Transaction logic may contain race conditions or inconsistent release paths. | Technical | M | H | Use database transactions, row locking where needed, invariants, concurrency tests and audit records. |
+| R3 | Unsafe submitted code may affect the host or other jobs. | Security | M | H | Use isolated workers/containers where supported, resource limits, timeouts, restricted permissions and non-production testing. |
+| R4 | Project scope expands into proctoring, plagiarism or cloud orchestration. | Scope | H | H | Freeze the minimum viable scope and keep optional features explicitly out of scope. |
+| R5 | Institution-specific evidence is unavailable before review. | Evidence | M | H | Label assumptions clearly; request dated faculty/technical-staff input and collect only evidence that is actually obtained. |
+| R6 | The team cannot integrate all modules within 15 weeks. | Timeline | M | H | Implement vertical slices; prioritize the core pipeline; maintain weekly integration checkpoints. |
+| R7 | Monitoring or heartbeat failures leave stale jobs. | Technical | M | H | Define job/resource state transitions, heartbeat timeout rules, reconciliation and requeue procedures. |
+| R8 | Synthetic workload results do not represent real usage. | Evaluation | M | M | Document workload-generation assumptions, compare multiple mixes and avoid presenting simulated results as institutional measurements. |
+[TABLE END]
+
+2. Risk Owner Summary
+
+For each risk above, note which team member is responsible for monitoring it (optional but recommended).
+
+
+[TABLE START]
+| Risk ownership can be assigned after the team confirms member names:• Member 1 - API/database and transaction consistency risks.• Member 2 - scheduling, resource vectors and concurrency-test risks.• Member 3 - OS-level worker control, isolation and failure-recovery risks.• Member 4 - dashboard, workload generation, documentation and evidence-traceability risks. |
+[TABLE END]
+

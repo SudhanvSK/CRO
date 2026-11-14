@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cro_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cro_user
+      POSTGRES_PASSWORD: cro_password
+      POSTGRES_DB: cro_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/alembic:/docker-entrypoint-initdb.d/alembic:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cro_user -d cro_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: cro_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://cro_user:cro_password@postgres:5432/cro_db
+      - DATABASE_URL_SYNC=postgresql+psycopg2://cro_user:cro_password@postgres:5432/cro_db
+      - ENVIRONMENT=production
+      - TOTAL_CPU_MILLI=32000
+      - TOTAL_RAM_MIB=131072
+      - GPU_COUNT=2
+      - GPU_VRAM_MIB=16384
+      - EXECUTION_BACKEND=subprocess
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./storage:/app/storage
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: cro_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  postgres_data:
