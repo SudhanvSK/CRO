@@ -11,7 +11,9 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from app.core.config import settings
 from app.models.base import Base
 from app.models.resources import Resource
-from app.models.jobs import WorkloadType
+from app.models.jobs import WorkloadType, LabSession
+from app.models.users import User
+from app.models.execution import Problem, TestCase
 
 # Determine connection URL based on test/dev environment
 if os.getenv("TESTING") == "1" or settings.USE_SQLITE_FALLBACK_FOR_TESTS:
@@ -155,5 +157,84 @@ def init_db(engine=sync_engine):
                 ),
             ]
             session.add_all(types)
+
+        # 3. Initialize Default Users (E4)
+        from app.engines.e4_monitoring.auth_service import AuthService
+        user_count = session.query(User).count()
+        if user_count == 0:
+            default_users = [
+                User(
+                    user_id="admin",
+                    role="admin",
+                    full_name="System Administrator",
+                    email="admin@kletech.ac.in",
+                    password_hash=AuthService.hash_password("AdminPassword123"),
+                ),
+                User(
+                    user_id="faculty1",
+                    role="faculty",
+                    full_name="Prof. Rajesh Sharma",
+                    email="faculty@kletech.ac.in",
+                    password_hash=AuthService.hash_password("FacultyPassword123"),
+                ),
+                User(
+                    user_id="01FE24BCS114",
+                    role="student",
+                    full_name="Sudhanv Kulkarni",
+                    email="sudhanv@kletech.ac.in",
+                    password_hash=AuthService.hash_password("StudentPassword123"),
+                ),
+            ]
+            session.add_all(default_users)
+            session.flush()
+
+        # 4. Initialize Default Lab Session (E2)
+        lab_count = session.query(LabSession).count()
+        if lab_count == 0:
+            from datetime import timezone, timedelta
+            from datetime import datetime as dt
+            now = dt.now(timezone.utc)
+            session.add(
+                LabSession(
+                    lab_session_id=1,
+                    faculty_id="faculty1",
+                    title="CS201 Data Structures Exam",
+                    kind="exam",
+                    opens_at=now - timedelta(hours=2),
+                    closes_at=now + timedelta(hours=24)
+                )
+            )
+
+        # 5. Initialize Default Problem & Test Cases (E1)
+        prob_count = session.query(Problem).count()
+        if prob_count == 0:
+            import os
+            p1 = Problem(
+                problem_id=1,
+                created_by="faculty1",
+                title="Addition of Two Numbers",
+                description="Read two space-separated integers from standard input and print their sum.",
+                time_limit_ms=2000,
+                memory_limit_mib=256
+            )
+            session.add(p1)
+            session.flush()
+
+            base_storage = os.path.abspath("storage/problems/1")
+            tc1 = TestCase(
+                problem_id=1,
+                case_no=1,
+                input_path=os.path.join(base_storage, "case1_in.txt"),
+                expected_path=os.path.join(base_storage, "case1_out.txt"),
+                is_sample=True
+            )
+            tc2 = TestCase(
+                problem_id=1,
+                case_no=2,
+                input_path=os.path.join(base_storage, "case2_in.txt"),
+                expected_path=os.path.join(base_storage, "case2_out.txt"),
+                is_sample=False
+            )
+            session.add_all([tc1, tc2])
 
         session.commit()

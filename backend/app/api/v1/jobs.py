@@ -1,0 +1,318 @@
+"""
+Job Management API Router (E2 & E4)
+Endpoints:
+- POST /api/jobs
+- GET  /api/jobs
+- GET  /api/jobs/{id}
+- POST /api/jobs/{id}/cancel
+"""
+import os
+import uuid
+from typing import Optional, List, Dict, Any
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+from sqlalchemy import desc
+
+from app.core.config import settings
+from app.api.deps import get_db, get_current_user
+from app.engines.e4_monitoring.schemas import SessionUser, UserRole, JobState
+from app.engines.e2_scheduling.schemas import WorkloadSubmission
+from app.core.orchestrator import system_orchestrator
+from app.models.jobs import Job
+from app.models.users import JobStateHistory
+from app.models.execution import Attempt, TestResult
+
+router = APIRouter(prefix="/jobs", tags=["Jobs"])
+
+class JobSubmitRequest(BaseModel):
+    workload_type: str = Field(..., example="code_eval")
+    problem_id: Optional[int] = Field(None, example=1)
+    lab_session_id: Optional[int] = Field(None, example=1)
+    cpu_milli: int = Field(..., ge=100, le=32000, example=1000)
+    ram_mib: int = Field(..., ge=64, le=131072, example=512)
+    vram_mib: int = Field(0, ge=0, le=16384, example=0)
+    time_limit_s: int = Field(..., ge=1, le=600, example=5)
+    source_code: Optional[str] = Field(None, example="#include <stdio.h>\nint main() { int a, b; if (scanf(\"%d %d\", &a, &b) == 2) printf(\"%d\\n\", a + b); return 0; }")
+    command: Optional[str] = Field(None, example="python3 -c 'print(\"Executing compute task\")'")
+
+class JobSubmitResponse(BaseModel):
+    job_id: int
+    state: str
+    need_class: int
+    submitted_at: datetime
+
+class JobSummaryItem(BaseModel):
+    job_id: int
+    type_code: str
+    user_id: str
+    state: str
+    need_class: int
+    cpu_milli: int
+    ram_mib: int
+    vram_mib: int
+    time_limit_s: int
+    submitted_at: datetime
+    verdict: Optional[str] = None
+
+class JobListResponse(BaseModel):
+    total: int
+    jobs: List[JobSummaryItem]
+
+class StateHistoryItem(BaseModel):
+    from_state: str
+    to_state: str
+    actor: str
+    reason: Optional[str] = None
+    at: datetime
+
+class TestCaseResultItem(BaseModel):
+    case_no: int
+    verdict: str
+    execution_time_ms: int
+    memory_peak_mib: int
+
+class AttemptDetailItem(BaseModel):
+    attempt_no: int
+    started_at: datetime
+    ended_at: Optional[datetime] = None
+    verdict: Optional[str] = None
+    end_reason: Optional[str] = None
+    test_results: List[TestCaseResultItem] = []
+
+class JobDetailResponse(BaseModel):
+    job_id: int
+    user_id: str
+    type_code: str
+    state: str
+    need_class: int
+    retry_count: int
+    resources: Dict[str, int]
+    submitted_at: datetime
+    history: List[StateHistoryItem]
+    attempts: List[AttemptDetailItem]
+
+@router.post("", response_model=JobSubmitResponse, status_code=status.HTTP_201_CREATED)
+def submit_job(
+    req: JobSubmitRequest,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(get_current_user)
+):
+    """Submits a workload request into the orchestration pipeline"""
+    # If source code provided, save to disk payload
+    payload_path = None
+    if req.source_code:
+        payload_dir = settings.STORAGE_BASE_DIR / "submissions" / current_user.user_id
+        payload_dir.mkdir(parents=True, exist_ok=True)
+        filename = f"code_{uuid.uuid4().hex[:8]}.c"
+        code_file = payload_dir / filename
+        with open(code_file, "w", encoding="utf-8") as f:
+            f.write(req.source_code)
+        payload_path = str(code_file.resolve())
+    elif req.command:
+        payload_path = req.command
+
+    sub = WorkloadSubmission(
+        workload_type=req.workload_type,
+        problem_id=req.problem_id,
+        lab_session_id=req.lab_session_id,
+        cpu_milli=req.cpu_milli,
+        ram_mib=req.ram_mib,
+        vram_mib=req.vram_mib,
+        time_limit_s=req.time_limit_s,
+        payload_path=payload_path
+    )
+
+    try:
+        job = system_orchestrator.e2.submit_workload(
+            session=db,
+            user_id=current_user.user_id,
+            submission=sub
+        )
+        # Notify orchestrator of new pending job
+        system_orchestrator._admission_event.set()
+
+        return JobSubmitResponse(
+            job_id=job.job_id,
+            state=job.state,
+            need_class=job.need_class,
+            submitted_at=job.submitted_at
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
+@router.get("", response_model=JobListResponse)
+def list_jobs(
+    owner: Optional[str] = Query(None),
+    state: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(get_current_user)
+):
+    """Queries jobs with filtering. Students are strictly restricted to their own jobs."""
+    query = db.query(Job)
+
+    # Role-based restriction
+    is_student = (current_user.role == UserRole.STUDENT or str(current_user.role) == "student")
+    if is_student:
+        query = query.filter(Job.user_id == current_user.user_id)
+    elif owner and owner != "all":
+        if owner == "me":
+            query = query.filter(Job.user_id == current_user.user_id)
+        else:
+            query = query.filter(Job.user_id == owner)
+
+    if state:
+        query = query.filter(Job.state == state)
+
+    total = query.count()
+    jobs = query.order_by(desc(Job.job_id)).offset(offset).limit(limit).all()
+
+    # Collect latest verdicts
+    job_items = []
+    for j in jobs:
+        latest_attempt = db.query(Attempt).filter(Attempt.job_id == j.job_id).order_by(desc(Attempt.attempt_no)).first()
+        verdict = latest_attempt.verdict if latest_attempt else None
+
+        job_items.append(
+            JobSummaryItem(
+                job_id=j.job_id,
+                type_code=j.type_code,
+                user_id=j.user_id,
+                state=j.state,
+                need_class=j.need_class,
+                cpu_milli=j.cpu_milli,
+                ram_mib=j.ram_mib,
+                vram_mib=j.vram_mib,
+                time_limit_s=j.time_limit_s,
+                submitted_at=j.submitted_at,
+                verdict=verdict
+            )
+        )
+
+    return JobListResponse(total=total, jobs=job_items)
+
+@router.get("/{job_id}", response_model=JobDetailResponse)
+def get_job_detail(
+    job_id: int,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(get_current_user)
+):
+    """Returns full history, resource allocations, attempts, and test results for a job"""
+    job = db.query(Job).filter(Job.job_id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
+
+    is_student = (current_user.role == UserRole.STUDENT or str(current_user.role) == "student")
+    if is_student and job.user_id != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to this job")
+
+    # Fetch state transition history
+    histories = db.query(JobStateHistory).filter(
+        JobStateHistory.job_id == job_id
+    ).order_by(JobStateHistory.history_id.asc()).all()
+
+    history_items = [
+        StateHistoryItem(
+            from_state=h.from_state,
+            to_state=h.to_state,
+            actor=h.actor,
+            reason=h.reason,
+            at=h.at
+        )
+        for h in histories
+    ]
+
+    # Fetch execution attempts and test case results
+    attempts = db.query(Attempt).filter(Attempt.job_id == job_id).order_by(Attempt.attempt_no.asc()).all()
+    attempt_items = []
+    for att in attempts:
+        results = db.query(TestResult).filter(TestResult.attempt_id == att.attempt_id).order_by(TestResult.case_no.asc()).all()
+        result_items = [
+            TestCaseResultItem(
+                case_no=r.case_no,
+                verdict=r.verdict,
+                execution_time_ms=r.execution_time_ms,
+                memory_peak_mib=r.memory_peak_mib
+            )
+            for r in results
+        ]
+        attempt_items.append(
+            AttemptDetailItem(
+                attempt_no=att.attempt_no,
+                started_at=att.started_at,
+                ended_at=att.ended_at,
+                verdict=att.verdict,
+                end_reason=att.end_reason,
+                test_results=result_items
+            )
+        )
+
+    return JobDetailResponse(
+        job_id=job.job_id,
+        user_id=job.user_id,
+        type_code=job.type_code,
+        state=job.state,
+        need_class=job.need_class,
+        retry_count=job.retry_count,
+        resources={
+            "cpu_milli": job.cpu_milli,
+            "ram_mib": job.ram_mib,
+            "vram_mib": job.vram_mib
+        },
+        submitted_at=job.submitted_at,
+        history=history_items,
+        attempts=attempt_items
+    )
+
+@router.post("/{job_id}/cancel")
+def cancel_job(
+    job_id: int,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(get_current_user)
+):
+    """Cancels a queued or active job"""
+    job = db.query(Job).filter(Job.job_id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
+
+    is_student = (current_user.role == UserRole.STUDENT or str(current_user.role) == "student")
+    if is_student and job.user_id != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    actor = f"user:{current_user.user_id}"
+
+    # If job is already in a terminal state
+    if job.state in [JobState.COMPLETED.value, JobState.FAILED.value, JobState.CANCELLED.value, JobState.RELEASED.value]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Job is already in terminal state '{job.state}'"
+        )
+
+    if job.state == JobState.QUEUED.value:
+        # Cancel from queue
+        cancelled = system_orchestrator.e2.cancel_queued_job(db, job_id, actor=actor)
+        if cancelled:
+            return {"job_id": job_id, "status": "cancelled", "message": "Job removed from queue"}
+
+    elif job.state in [JobState.ADMITTED.value, JobState.ALLOCATED.value, JobState.RUNNING.value]:
+        # Stop process in E1
+        system_orchestrator.e1_stop.stop_and_confirm(job_id)
+        # Release resources in E3
+        system_orchestrator.e3.release(db, job_id)
+        # Transition state to CANCELLED
+        system_orchestrator.e4_state.transition_job_state(
+            session=db,
+            job_id=job_id,
+            to_state=JobState.CANCELLED,
+            actor=actor,
+            reason="Cancelled by user request"
+        )
+        return {"job_id": job_id, "status": "cancelled", "message": "Active job stopped and resources released"}
+
+    return {"job_id": job_id, "status": "cancelling", "message": "Cancellation request initiated"}

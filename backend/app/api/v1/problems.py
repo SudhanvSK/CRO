@@ -1,0 +1,173 @@
+"""
+Problem Management API Router (E1)
+Endpoints:
+- GET  /api/problems
+- GET  /api/problems/{id}
+- POST /api/problems
+"""
+import os
+from typing import List, Optional
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.api.deps import get_db, get_current_user, require_role
+from app.engines.e4_monitoring.schemas import SessionUser
+from app.models.execution import Problem, TestCase
+
+router = APIRouter(prefix="/problems", tags=["Problems"])
+
+class TestCaseInput(BaseModel):
+    case_no: int
+    input_text: str
+    expected_output: str
+    is_sample: bool = False
+
+class CreateProblemRequest(BaseModel):
+    title: str = Field(..., max_length=128, example="Fibonacci Number")
+    description: str = Field(..., example="Given an integer n, calculate the n-th Fibonacci number.")
+    time_limit_ms: int = Field(2000, ge=100, le=30000, example=2000)
+    memory_limit_mib: int = Field(256, ge=16, le=4096, example=256)
+    test_cases: List[TestCaseInput] = []
+
+class ProblemSummary(BaseModel):
+    problem_id: int
+    created_by: str
+    title: str
+    description: str
+    time_limit_ms: int
+    memory_limit_mib: int
+    created_at: datetime
+
+class TestCaseView(BaseModel):
+    case_no: int
+    is_sample: bool
+    sample_input: Optional[str] = None
+    sample_output: Optional[str] = None
+
+class ProblemDetail(BaseModel):
+    problem_id: int
+    created_by: str
+    title: str
+    description: str
+    time_limit_ms: int
+    memory_limit_mib: int
+    created_at: datetime
+    test_cases: List[TestCaseView]
+
+@router.get("", response_model=List[ProblemSummary])
+def list_problems(db: Session = Depends(get_db)):
+    """Lists all available code evaluation problems"""
+    problems = db.query(Problem).order_by(Problem.problem_id.asc()).all()
+    return [
+        ProblemSummary(
+            problem_id=p.problem_id,
+            created_by=p.created_by,
+            title=p.title,
+            description=p.description,
+            time_limit_ms=p.time_limit_ms,
+            memory_limit_mib=p.memory_limit_mib,
+            created_at=p.created_at
+        )
+        for p in problems
+    ]
+
+@router.get("/{problem_id}", response_model=ProblemDetail)
+def get_problem(problem_id: int, db: Session = Depends(get_db)):
+    """Retrieves problem description and public sample test cases"""
+    p = db.query(Problem).filter(Problem.problem_id == problem_id).first()
+    if not p:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Problem {problem_id} not found")
+
+    tcs = db.query(TestCase).filter(TestCase.problem_id == problem_id).order_by(TestCase.case_no.asc()).all()
+    tc_views = []
+    for tc in tcs:
+        sample_in = None
+        sample_out = None
+        if tc.is_sample:
+            try:
+                if os.path.exists(tc.input_path):
+                    with open(tc.input_path, "r", encoding="utf-8") as f:
+                        sample_in = f.read()
+                if os.path.exists(tc.expected_path):
+                    with open(tc.expected_path, "r", encoding="utf-8") as f:
+                        sample_out = f.read()
+            except Exception:
+                pass
+        tc_views.append(
+            TestCaseView(
+                case_no=tc.case_no,
+                is_sample=tc.is_sample,
+                sample_input=sample_in,
+                sample_output=sample_out
+            )
+        )
+
+    return ProblemDetail(
+        problem_id=p.problem_id,
+        created_by=p.created_by,
+        title=p.title,
+        description=p.description,
+        time_limit_ms=p.time_limit_ms,
+        memory_limit_mib=p.memory_limit_mib,
+        created_at=p.created_at,
+        test_cases=tc_views
+    )
+
+@router.post("", response_model=ProblemSummary, status_code=status.HTTP_201_CREATED)
+def create_problem(
+    req: CreateProblemRequest,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(require_role(["faculty", "admin"]))
+):
+    """Creates a new code evaluation problem and stages its test cases on disk"""
+    problem = Problem(
+        created_by=current_user.user_id,
+        title=req.title,
+        description=req.description,
+        time_limit_ms=req.time_limit_ms,
+        memory_limit_mib=req.memory_limit_mib
+    )
+    db.add(problem)
+    db.flush()
+
+    prob_id = problem.problem_id
+    base_dir = settings.STORAGE_BASE_DIR / "problems" / str(prob_id)
+    base_dir.mkdir(parents=True, exist_ok=True)
+
+    tc_objects = []
+    for tc in req.test_cases:
+        in_path = base_dir / f"case{tc.case_no}_in.txt"
+        out_path = base_dir / f"case{tc.case_no}_out.txt"
+        with open(in_path, "w", encoding="utf-8") as f:
+            f.write(tc.input_text)
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(tc.expected_output)
+
+        tc_objects.append(
+            TestCase(
+                problem_id=prob_id,
+                case_no=tc.case_no,
+                input_path=str(in_path.resolve()),
+                expected_path=str(out_path.resolve()),
+                is_sample=tc.is_sample
+            )
+        )
+
+    if tc_objects:
+        db.add_all(tc_objects)
+
+    db.commit()
+    db.refresh(problem)
+
+    return ProblemSummary(
+        problem_id=problem.problem_id,
+        created_by=problem.created_by,
+        title=problem.title,
+        description=problem.description,
+        time_limit_ms=problem.time_limit_ms,
+        memory_limit_mib=problem.memory_limit_mib,
+        created_at=problem.created_at
+    )

@@ -34,6 +34,8 @@ class ResourceAllocationService:
         """Register a callback (e.g. from E2) to wake admission when capacity changes"""
         self._capacity_listeners.append(callback)
 
+    register_capacity_listener = subscribe_capacity_changed
+
     def _notify_capacity_changed(self) -> None:
         for cb in self._capacity_listeners:
             try:

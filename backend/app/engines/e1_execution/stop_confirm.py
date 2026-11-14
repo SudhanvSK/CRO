@@ -77,3 +77,4 @@ class StopAndConfirmManager:
             return proc.poll() is not None
 
 stop_manager = StopAndConfirmManager()
+stop_and_confirm_manager = stop_manager

@@ -1,12 +1,18 @@
 """
 Main Application Entry Point (FastAPI)
+Binds routers, WebSocket events, and the multi-engine orchestrator.
 """
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends
+from contextlib import asynccontextmanager
+import logging
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-import logging
 
 from app.core.config import settings
+from app.core.database import init_db
+from app.core.orchestrator import system_orchestrator
+from app.api.v1 import api_v1_router
+from app.api.v1.websocket import router as ws_router
 
 # Configure logging
 logging.basicConfig(
@@ -15,12 +21,32 @@ logging.basicConfig(
 )
 logger = logging.getLogger("cro.main")
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Application lifespan context:
+    1. Initializes database tables & seeds authoritative resource capacity.
+    2. Starts the system orchestrator background loops (admission, heartbeat, health).
+    3. Gracefully terminates loops on shutdown.
+    """
+    logger.info("Initializing database schema and authoritative seeds...")
+    init_db()
+
+    logger.info("Starting System Orchestrator multi-engine background loops...")
+    system_orchestrator.start()
+
+    yield
+
+    logger.info("Stopping System Orchestrator background services...")
+    system_orchestrator.stop()
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description="Computing Resource Allocation & Utilization Orchestration System - Team 10",
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan
 )
 
 # CORS Configuration
@@ -31,6 +57,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Mount REST API and WebSocket routes
+app.include_router(api_v1_router)
+app.include_router(ws_router)
 
 @app.get("/health", tags=["Health"])
 async def health_check():

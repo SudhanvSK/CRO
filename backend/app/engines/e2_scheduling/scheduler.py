@@ -42,6 +42,8 @@ class WorkloadSchedulingService:
         """Register handler to be called when a job is allocated and ready for E1 dispatch"""
         self._dispatch_handlers.append(handler)
 
+    register_dispatch_handler = subscribe_dispatch
+
     def on_capacity_changed(self) -> None:
         """Event handler called by E3 when resources are freed"""
         logger.debug("Received capacity_changed event from E3.")

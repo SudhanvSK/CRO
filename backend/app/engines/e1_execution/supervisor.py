@@ -232,3 +232,4 @@ class WorkerSupervisor:
         )
 
 supervisor = WorkerSupervisor()
+worker_supervisor = supervisor

@@ -19,6 +19,17 @@ class RecoveryCoordinator:
         self._stop_worker_fn: Optional[Callable[[int], bool]] = None
         self._release_resources_fn: Optional[Callable[[Session, int], any]] = None
         self._requeue_job_fn: Optional[Callable[[int], bool]] = None
+        self._recovery_listeners: list = []
+
+    def register_recovery_listener(self, callback: Callable[[dict], None]) -> None:
+        self._recovery_listeners.append(callback)
+
+    def _broadcast_recovery(self, data: dict) -> None:
+        for cb in self._recovery_listeners:
+            try:
+                cb(data)
+            except Exception as e:
+                logger.error(f"Error in recovery listener: {e}", exc_info=True)
 
     def register_engine_callbacks(
         self,
@@ -101,9 +112,24 @@ class RecoveryCoordinator:
 
             if self._requeue_job_fn:
                 self._requeue_job_fn(job_id)
+
+            self._broadcast_recovery({
+                "job_id": job_id,
+                "attempt_id": attempt_id,
+                "action": "requeued",
+                "retry_count": job.retry_count,
+                "reason": "Worker heartbeat lost after 6.0s"
+            })
             return True
         else:
             logger.warning(f"Job {job_id} reached maximum retries (2/2). Marking permanently failed.")
+            self._broadcast_recovery({
+                "job_id": job_id,
+                "attempt_id": attempt_id,
+                "action": "permanently_failed",
+                "retry_count": job.retry_count,
+                "reason": "Maximum recovery retries (2/2) exceeded"
+            })
             return False
 
 recovery_coordinator = RecoveryCoordinator()

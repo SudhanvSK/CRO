@@ -37,6 +37,8 @@ class StateTrackingService:
         """Register listeners (e.g. WebSocket publisher) for state change notifications"""
         self._state_listeners.append(callback)
 
+    register_listener = subscribe_state_changed
+
     def _broadcast_state_change(self, job_id: int, from_state: str, to_state: str, reason: str) -> None:
         for cb in self._state_listeners:
             try:
