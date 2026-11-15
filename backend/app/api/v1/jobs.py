@@ -70,8 +70,8 @@ class StateHistoryItem(BaseModel):
 class TestCaseResultItem(BaseModel):
     case_no: int
     verdict: str
-    execution_time_ms: int
-    memory_peak_mib: int
+    time_ms: int
+    memory_kib: int
 
 class AttemptDetailItem(BaseModel):
     attempt_no: int
@@ -105,13 +105,23 @@ def submit_job(
     if req.source_code:
         payload_dir = settings.STORAGE_BASE_DIR / "submissions" / current_user.user_id
         payload_dir.mkdir(parents=True, exist_ok=True)
-        filename = f"code_{uuid.uuid4().hex[:8]}.c"
+        ext = ".py" if ("import " in req.source_code or "def " in req.source_code or "print(" in req.source_code) and "#include" not in req.source_code else ".c"
+        filename = f"code_{uuid.uuid4().hex[:8]}{ext}"
         code_file = payload_dir / filename
         with open(code_file, "w", encoding="utf-8") as f:
             f.write(req.source_code)
         payload_path = str(code_file.resolve())
     elif req.command:
-        payload_path = req.command
+        payload_dir = settings.STORAGE_BASE_DIR / "submissions" / current_user.user_id
+        payload_dir.mkdir(parents=True, exist_ok=True)
+        filename = f"cmd_{uuid.uuid4().hex[:8]}.py"
+        script_file = payload_dir / filename
+        cmd_text = req.command
+        if " -c " in cmd_text:
+            cmd_text = cmd_text.split(" -c ", 1)[1].strip(" \"'")
+        with open(script_file, "w", encoding="utf-8") as f:
+            f.write(cmd_text + "\n")
+        payload_path = str(script_file.resolve())
 
     sub = WorkloadSubmission(
         workload_type=req.workload_type,
@@ -215,7 +225,7 @@ def get_job_detail(
     # Fetch state transition history
     histories = db.query(JobStateHistory).filter(
         JobStateHistory.job_id == job_id
-    ).order_by(JobStateHistory.history_id.asc()).all()
+    ).order_by(JobStateHistory.event_id.asc()).all()
 
     history_items = [
         StateHistoryItem(
@@ -237,8 +247,8 @@ def get_job_detail(
             TestCaseResultItem(
                 case_no=r.case_no,
                 verdict=r.verdict,
-                execution_time_ms=r.execution_time_ms,
-                memory_peak_mib=r.memory_peak_mib
+                time_ms=r.time_ms,
+                memory_kib=r.memory_kib
             )
             for r in results
         ]

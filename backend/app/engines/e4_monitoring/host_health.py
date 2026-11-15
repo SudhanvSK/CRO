@@ -21,19 +21,21 @@ class HostHealthGuard:
     def is_admission_paused(self) -> bool:
         return self._admission_paused
 
-    def pause_admission(self, reason: str = "Host memory pressure / backend unhealthy") -> None:
+    def pause_admission(self, reason: str = "Host memory pressure / backend unhealthy", actor: Optional[str] = None) -> None:
         if not self._admission_paused:
             self._admission_paused = True
             self._pause_reason = reason
-            logger.warning(f"Admission PAUSED: {reason}")
+            actor_str = f" by {actor}" if actor else ""
+            logger.warning(f"Admission PAUSED{actor_str}: {reason}")
             self._notify_listeners(True, reason)
 
-    def resume_admission(self) -> None:
+    def resume_admission(self, actor: Optional[str] = None) -> None:
         if self._admission_paused:
             self._admission_paused = False
             reason = self._pause_reason
             self._pause_reason = None
-            logger.info("Admission RESUMED: host health restored")
+            actor_str = f" by {actor}" if actor else ""
+            logger.info(f"Admission RESUMED{actor_str}: host health restored")
             self._notify_listeners(False, reason)
 
     def _notify_listeners(self, paused: bool, reason: Optional[str]) -> None:

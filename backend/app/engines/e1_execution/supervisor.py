@@ -123,7 +123,13 @@ class WorkerSupervisor:
                     stderr_text = comp_log
                     exit_code = 1
                 else:
-                    cmd = [str(binary_path)] if binary_path.exists() else [sys.executable, str(full_payload)]
+                    candidate_bin = binary_path if binary_path.exists() else (binary_path.with_suffix(".exe") if binary_path.with_suffix(".exe").exists() else None)
+                    if candidate_bin:
+                        cmd = [str(candidate_bin)]
+                    elif full_payload.suffix == ".py":
+                        cmd = [sys.executable, str(full_payload)]
+                    else:
+                        cmd = [str(binary_path)]
                     verdict, test_results = code_evaluator.evaluate_test_cases(
                         session=session,
                         problem_id=job.problem_id,
@@ -139,6 +145,11 @@ class WorkerSupervisor:
                 # General Workload Execution (CPU/RAM/GPU/mixed script)
                 if full_payload.exists():
                     cmd = [sys.executable, str(full_payload)]
+                elif payload_path and ("import " in payload_path or "sleep" in payload_path or "print" in payload_path):
+                    script_file = work_dir / "workload_script.py"
+                    with open(script_file, "w", encoding="utf-8") as f:
+                        f.write(payload_path)
+                    cmd = [sys.executable, str(script_file)]
                 else:
                     # Synthetic workload simulation
                     cmd = [sys.executable, "-c", "import time; time.sleep(0.5); print('Workload completed')"]

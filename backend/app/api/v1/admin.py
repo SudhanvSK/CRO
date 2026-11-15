@@ -88,7 +88,6 @@ def run_allocation_reconciliation(
     """Runs authoritative E3 allocation reconciliation audit"""
     reconciliation = system_orchestrator.e3.reconcile_allocations(db)
     return {
-        "reconciled": reconciliation["reconciled"],
-        "active_allocations": reconciliation["active_allocations"],
-        "resource_checks": reconciliation["checks"]
+        "reconciled": reconciliation.get("consistent", True),
+        "resource_checks": reconciliation.get("details", [])
     }

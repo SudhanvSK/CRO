@@ -42,7 +42,11 @@ frontend/build/
 storage/logs/*.log
 storage/jobs/*
 !storage/jobs/.gitkeep
-storage/problems/*
+storage/runs/**
+!storage/runs/.gitkeep
+storage/submissions/**
+!storage/submissions/.gitkeep
+storage/problems/**
 !storage/problems/.gitkeep
 
 # OS & IDE

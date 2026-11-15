@@ -26,6 +26,8 @@ class CodeEvaluator:
         suffix = source_path.suffix.lower()
         if suffix in (".c", ".cpp"):
             compiler = "gcc" if suffix == ".c" else "g++"
+            if sys.platform == "win32" and not output_binary.suffix:
+                output_binary = output_binary.with_suffix(".exe")
             cmd = [compiler, "-O2", "-Wall", str(source_path), "-o", str(output_binary)]
             try:
                 proc = subprocess.run(
