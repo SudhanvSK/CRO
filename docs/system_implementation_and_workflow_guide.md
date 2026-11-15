@@ -1,0 +1,472 @@
+# Computing Resource Orchestrator: Comprehensive Implementation & Workflow Guide
+
+> **Semester Project — Team 10 (Theme 11)**  
+> **System Architecture:** Single-Host Modular Engine Architecture  
+> **Reference Operating Environment:** Ubuntu 24.04 (Cross-platform compatible with Windows x86_64)  
+> **Last Updated:** November 2026  
+
+---
+
+## Table of Contents
+1. [Executive Summary & Architecture Philosophy](#1-executive-summary--architecture-philosophy)
+2. [The Four Core Engines Explained](#2-the-four-core-engines-explained)
+   - [Engine 1: Process Execution & Control (E1)](#engine-1-process-execution--control-engine-e1)
+   - [Engine 2: Workload Scheduling (E2)](#engine-2-workload-scheduling-engine-e2)
+   - [Engine 3: Transaction-Safe Resource Allocation (E3)](#engine-3-transaction-safe-resource-allocation-engine-e3)
+   - [Engine 4: Job Monitoring & Recovery (E4)](#engine-4-job-monitoring--recovery-engine-e4)
+3. [Database Architecture & Concurrency Model](#3-database-architecture--concurrency-model)
+4. [Real-Time Communication & Web Dashboard](#4-real-time-communication--web-dashboard)
+5. [End-to-End Execution Workflows (Concrete Examples)](#5-end-to-end-execution-workflows-concrete-examples)
+   - [Example 1: Standard Code Evaluation (`AC` Verdict)](#example-1-standard-code-evaluation-ac-verdict)
+   - [Example 2: Infinite Loop & Timeout Enforcement (`TLE` Verdict)](#example-2-infinite-loop--timeout-enforcement-tle-verdict)
+   - [Example 3: High-Priority Exam vs. Starving Batch Workload](#example-3-high-priority-exam-vs-starving-batch-workload)
+   - [Example 4: GPU-Intensive Job & Best-Fit VRAM Allocation](#example-4-gpu-intensive-job--best-fit-vram-allocation)
+   - [Example 5: Worker Process Crash & 4-Step Auto-Recovery](#example-5-worker-process-crash--4-step-auto-recovery)
+   - [Example 6: User-Initiated Job Cancellation](#example-6-user-initiated-job-cancellation)
+6. [Exhaustive Edge Cases & Failure Handling](#6-exhaustive-edge-cases--failure-handling)
+7. [System Verification & Quick Reference Cheat Sheet](#7-system-verification--quick-reference-cheat-sheet)
+
+---
+
+## 1. Executive Summary & Architecture Philosophy
+
+### The Real-World Problem
+Modern educational and research computing laboratories face a difficult trade-off: students submit unpredictable, heterogeneous workloads (C/C++ code evaluations, long-running Python data analyses, and GPU-accelerated machine learning jobs) to a shared compute server. Without strict orchestration:
+- One runaway job with an infinite loop can consume 100% of the host CPU.
+- Concurrent jobs can race to grab RAM, causing Linux Out-Of-Memory (OOM) killer crashes.
+- Low-priority student jobs can starve indefinitely while higher-need exam sessions monopolize the machine.
+- Process crashes leave leaked resources behind, causing capacity drift.
+
+### The Architectural Solution
+Our project implements a **Single-Host Modular Orchestration System** divided into **Four Specialized Engines**. 
+Rather than creating fragile, complex microservices with external dependencies like Kafka, Redis, or Kubernetes, all engines run within a single cohesive host runtime communicating through:
+1. **A Shared Relational Database (PostgreSQL / SQLite)** with BCNF normalization, row-level locks, and partial unique indexes.
+2. **Synchronous In-Memory Engine Contracts** guaranteeing zero network serialization overhead.
+3. **Decoupled Background Event Loops** for admission, worker heartbeats, and host health monitoring.
+4. **A Real-Time WebSocket Hub** streaming telemetry directly to a modern React web dashboard.
+
+```
+       +-------------------------------------------------------------+
+       |                         USER / BROWSER                      |
+       |  (Student / Faculty / Admin React Glassmorphism Dashboard)  |
+       +------------------------------+------------------------------+
+                                      | HTTP REST / WebSocket (/ws/events)
+                                      v
+       +-------------------------------------------------------------+
+       |          E4: JOB MONITORING & RECOVERY ENGINE               |
+       |  - Auth & RBAC (Student, Faculty, Admin)                    |
+       |  - Strict FSM Lifecycle Guard (9 States)                    |
+       |  - Heartbeat Tracker & Worker Loss Sweep                    |
+       |  - Deterministic 4-Step Recovery Coordinator                |
+       +------------------------------+------------------------------+
+                                      |
+                                      v
+       +-------------------------------------------------------------+
+       |          E2: WORKLOAD SCHEDULING ENGINE                     |
+       |  - Workload Validation Bounds Check                         |
+       |  - Dual Queue (FIFO Deque + Priority Min-Heap)              |
+       |  - Policies: FCFS vs Priority-by-Need (Need Classes 1..5)   |
+       |  - 60-Second Anti-Starvation Guard (BR-10)                  |
+       +------------------------------+------------------------------+
+                                      |
+                                      v
+       +-------------------------------------------------------------+
+       |     E3: TRANSACTION-SAFE RESOURCE ALLOCATION ENGINE         |
+       |  - Authoritative Capacity Owner (CPU, RAM, 2x GPUs)         |
+       |  - Mandatory 10% Host Reserve Protection                    |
+       |  - 13-Step Atomic Allocation (Ascending Row Locks)          |
+       |  - 11-Step Idempotent Release & Drift Reconciliation        |
+       +------------------------------+------------------------------+
+                                      |
+                                      v
+       +-------------------------------------------------------------+
+       |          E1: PROCESS EXECUTION & CONTROL ENGINE             |
+       |  - Isolated Workspace Sandboxes                             |
+       |  - GCC Compiler & Subprocess Pipeline                       |
+       |  - Two-Stage Stop & Confirm Manager (SIGTERM -> SIGKILL)    |
+       |  - Code Evaluator (AC, WA, TLE, RE, CE Verdicts)            |
+       +-------------------------------------------------------------+
+```
+
+---
+
+## 2. The Four Core Engines Explained
+
+### Engine 1: Process Execution & Control Engine (E1)
+* **Authoritative Code Location:** `backend/app/engines/e1_execution/`
+* **Core Responsibilities:**
+  1. **Workspace Sandboxing:** Creates isolated temporary working directories for each execution attempt (`attempts/sb_<attempt_id>`).
+  2. **Multi-Language Compilation:** Invokes compilers (e.g., `gcc -O2 -Wall`) with strict timeouts. Captures compilation errors (`CE`) and returns stderr diagnostics.
+  3. **Process Supervision:** Spawns worker processes using Python's subprocess pipeline, redirecting standard input/output streams to isolated log files.
+  4. **Code Evaluation & Verdict Assignment:** Evaluates submitted solutions against faculty test cases, reporting:
+     - `ACCEPTED` (`AC`): All outputs match expected references exactly within limits.
+     - `WRONG_ANSWER` (`WA`): Output diverges from reference.
+     - `TIME_LIMIT_EXCEEDED` (`TLE`): Wall-clock time limit breached.
+     - `RUNTIME_ERROR` (`RE`): Non-zero exit code (e.g., divide-by-zero, segfault).
+     - `COMPILATION_ERROR` (`CE`): Compilation stage failed.
+  5. **Deterministic Stop-and-Confirm Protocol:** When a job must be stopped (e.g., timeout, cancellation, or crash recovery), `StopAndConfirmManager` applies:
+     $$\text{SIGTERM} \longrightarrow \text{2.0s Grace Period} \longrightarrow \text{SIGKILL} \longrightarrow \text{poll() verification}$$
+     This guarantees no orphan or zombie processes remain on the host.
+
+---
+
+### Engine 2: Workload Scheduling Engine (E2)
+* **Authoritative Code Location:** `backend/app/engines/e2_scheduling/`
+* **Core Responsibilities:**
+  1. **Workload Validation:** Validates requested limits against strict physical bounds before queue entry (CPU: $100\text{m} \le c \le 8000\text{m}$; RAM: $64\text{ MiB} \le r \le 16384\text{ MiB}$; VRAM: $0 \le v \le 16384\text{ MiB}$; Time: $1\text{s} \le t \le 300\text{s}$).
+  2. **Need Class Derivation:** Computes priority levels from $1$ (highest) to $5$ (lowest):
+     - **Class 1 (Exam):** Urgent active examinations or evaluated laboratory sessions.
+     - **Class 2 (Lab):** Normal assigned lab coursework.
+     - **Class 3 (Practice):** Ad-hoc student problem-solving and self-study.
+     - **Class 4 (Batch):** Long-running data processing and batch scripts.
+     - **Class 5 (Background):** Unscheduled background tasks.
+  3. **Dual-Queue Architecture:**
+     - **FIFO Deque:** Used for strict First-Come, First-Served (`FCFS`) scheduling.
+     - **Priority Min-Heap:** Used for `Priority by Need` scheduling, ordering candidates by `(need_class, submitted_at, job_id)`.
+  4. **60-Second Anti-Starvation Guard (BR-10):**
+     If the oldest job in the queue has waited $\ge 60.0$ seconds without being scheduled, the scheduler temporarily overrides need-based priorities and designates that starving job as the sole candidate for the admission cycle.
+  5. **Admission Pause Guard:**
+     Listens to E4 host health alerts. If the physical host is under RAM pressure, admission cycles are suspended immediately, leaving the queue intact until health is restored.
+
+---
+
+### Engine 3: Transaction-Safe Resource Allocation Engine (E3)
+* **Authoritative Code Location:** `backend/app/engines/e3_allocation/`
+* **Core Responsibilities:**
+  1. **Authoritative Capacity Owner:** E3 is the sole source of truth for resource allocations. E2 holds advisory snapshots, but E3 makes the final transactional decision.
+  2. **The 10% Host Reserve Protection:**
+     To prevent OS starvation, 10% of total host resources are permanently reserved and non-allocatable:
+     - **CPU:** 32,000 millicores total $\to$ 3,200m reserved $\to$ **28,800m allocatable**.
+     - **RAM:** 131,072 MiB (128 GiB) total $\to$ 13,108 MiB reserved $\to$ **117,964 MiB allocatable**.
+     - **GPU 0:** 16,384 MiB total $\to$ 1,639 MiB reserved $\to$ **14,745 MiB allocatable**.
+     - **GPU 1:** 16,384 MiB total $\to$ 1,639 MiB reserved $\to$ **14,745 MiB allocatable**.
+  3. **Integer Accounting:** All resources use whole integer units (`cpu_milli`, `ram_mib`, `vram_mib`). Floating-point arithmetic is forbidden to prevent precision drift.
+  4. **Single-GPU Non-Splitting Rule:**
+     GPU memory cannot be fragmented across multiple physical GPUs. A job requesting 8,000 MiB VRAM must fit entirely on GPU 0 or GPU 1. E3 uses a **Best-Fit Algorithm** that picks the GPU with the smallest remaining VRAM that still satisfies the request, minimizing memory fragmentation.
+  5. **13-Step Atomic Allocation Transaction:**
+     Prevents over-allocation and deadlocks during concurrent job submissions:
+     1. Begin database transaction.
+     2. Identify required resource rows (CPU, RAM, and suitable GPU).
+     3. Lock rows using `SELECT FOR UPDATE` strictly ordered by **ascending `resource_id`** ($1 \to 2 \to 3 \to 4$).
+     4. Re-check latest allocatable capacity while locks are held:
+        $$\text{allocated} + \text{requested} \le \text{total} - \text{reserved}$$
+     5. Select best-fit GPU (if VRAM $> 0$).
+     6. If capacity is insufficient: rollback and return `REFUSED`.
+     7. Increment `allocated` amounts on resource rows.
+     8. Insert parent `allocations` record.
+     9. Insert `allocation_items` records for each resource granted.
+     10. Insert immutable `allocation_audit` log.
+     11. Transition job state to `ALLOCATED`.
+     12. Commit transaction.
+     13. Broadcast telemetry event.
+  6. **11-Step Idempotent Release Transaction:**
+     Guarantees that repeated or concurrent release requests for the same job will never subtract capacity twice (`ALREADY_RELEASED` guard).
+  7. **Capacity Drift Reconciliation:**
+     Includes a periodic audit engine (`reconcile_allocations()`) that sums active `allocation_items` and compares them against `resources.allocated`, repairing any discrepancy automatically.
+
+---
+
+### Engine 4: Job Monitoring & Recovery Engine (E4)
+* **Authoritative Code Location:** `backend/app/engines/e4_monitoring/`
+* **Core Responsibilities:**
+  1. **Authentication & RBAC:**
+     - Password hashing with salted `bcrypt`.
+     - 64-character cryptographically secure session tokens (`login_sessions`).
+     - Roles: `Student` (submit and monitor own jobs), `Faculty` (manage problems and lab sessions), `Admin` (system-wide policy, reconciliation, pause/resume).
+  2. **Append-Only State Tracking:**
+     - Enforces the strict 9-state Finite State Machine:
+       $$\text{START} \to \text{QUEUED} \to \text{ADMITTED} \to \text{ALLOCATED} \to \text{RUNNING} \to \text{COMPLETED} / \text{FAILED} / \text{CANCELLED} \to \text{RELEASED}$$
+     - Every transition writes an immutable row to `job_state_history` with `from_state`, `to_state`, `reason`, `actor`, and UTC timestamp. Arbitrary state jumps are blocked.
+  3. **Heartbeat Monitoring & Worker Loss Detection:**
+     - Running workers report heartbeats every 2.0 seconds via `heartbeat_service.record_heartbeat()`.
+     - An asynchronous background sweep inspects `worker_liveness` every 2.0 seconds.
+     - Any worker whose heartbeat is older than **6.0 seconds** is flagged as `LOST`.
+  4. **Deterministic 4-Step Recovery Protocol:**
+     When a worker is declared lost, E4 coordinates:
+     - **Step 1:** Mark the current attempt as failed (`end_reason="worker_lost"`).
+     - **Step 2:** Call E1 to stop and terminate any leftover processes (`StopAndConfirmManager`).
+     - **Step 3:** Call E3 to safely release all allocated CPU, RAM, and GPU capacity.
+     - **Step 4:** If `retry_count < 2`, increment `retry_count` and requeue the job in E2 while **preserving its original submission timestamp** (so it doesn't lose its priority position). If retries are exhausted, permanently mark the job as failed.
+  5. **Host Health Guard:**
+     Inspects host available RAM every 5.0 seconds. If host physical memory drops below 512 MiB, admission is paused automatically.
+
+---
+
+## 3. Database Architecture & Concurrency Model
+
+The system utilizes a 15-table relational schema designed to Boyce-Codd Normal Form (BCNF) specifications.
+
+```mermaid
+erDiagram
+    USERS ||--o{ LOGIN_SESSIONS : "authenticates"
+    USERS ||--o{ JOBS : "submits"
+    USERS ||--o{ PROBLEMS : "authors"
+    USERS ||--o{ LAB_SESSIONS : "schedules"
+    
+    PROBLEMS ||--o{ TEST_CASES : "contains"
+    PROBLEMS ||--o{ JOBS : "evaluates"
+    LAB_SESSIONS ||--o{ JOBS : "groups"
+
+    JOBS ||--o{ ATTEMPTS : "executes"
+    JOBS ||--o{ ALLOCATIONS : "allocates"
+    JOBS ||--o{ JOB_STATE_HISTORY : "tracks"
+    JOBS ||--o{ ALLOCATION_AUDIT : "audits"
+
+    ATTEMPTS ||--o{ TEST_RESULTS : "records"
+    ATTEMPTS ||--o{ WORKER_LIVENESS : "monitors"
+
+    RESOURCES ||--o{ ALLOCATION_ITEMS : "reserves"
+    ALLOCATIONS ||--o{ ALLOCATION_ITEMS : "contains"
+```
+
+### Key Schema Safety Invariants
+1. **Unified Resources Table (`resources`):**
+   A single table holds all system capacity:
+   - Row 1: `cpu` (milli, total=32000, reserved=3200)
+   - Row 2: `ram` (MiB, total=131072, reserved=13108)
+   - Row 3: `vram` GPU 0 (MiB, total=16384, reserved=1639)
+   - Row 4: `vram` GPU 1 (MiB, total=16384, reserved=1639)
+2. **Partial Unique Indexes for Active Leases:**
+   - `idx_allocations_open_job` on `allocations(job_id)` where `released_at IS NULL`: Ensures a job can never have more than one open resource allocation simultaneously.
+   - `idx_attempts_open_job` on `attempts(job_id)` where `ended_at IS NULL`: Ensures a job can never have more than one active execution attempt at a time.
+3. **Deadlock Elimination Strategy:**
+   Whenever multiple database rows must be locked concurrently, transactions must lock rows in strictly **ascending order of primary key** (`resource_id=1`, then `2`, then `3`). Two competing transactions can never form a circular lock dependency.
+
+---
+
+## 4. Real-Time Communication & Web Dashboard
+
+The web dashboard is built in **React 18, Vite, TypeScript, and Tailwind CSS** adhering to the **Glassmorphism & Tactile Depth** design language.
+
+### Real-Time WebSocket Channel (`/ws/events`)
+Clients connect with a session token. The backend orchestrator broadcasts JSON events within 500ms of any state change:
+- `STATE_CHANGED`: Broadcasts when a job transitions (e.g., `admitted` $\to$ `allocated` $\to$ `running`).
+- `CAPACITY_CHANGED`: Broadcasts current allocated/available percentages for CPU, RAM, and both GPUs.
+- `RECOVERY_EVENT`: Alerts users when worker loss is detected and auto-recovery triggers.
+- `HOST_HEALTH`: Alerts administrators if admission is paused or resumed.
+
+### Dashboard Modules
+1. **Student Workspace:**
+   - Real-time resource usage gauges.
+   - Code submission modal with syntax-aware configuration (CPU, RAM, GPU, Time Limit).
+   - Live job execution table with live status badges (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`).
+   - Detailed Execution Modal showing stdout, stderr, execution duration, and test case verdict breakdown.
+2. **Faculty Console:**
+   - Active examination and laboratory session manager (sets Need Class 1 vs 2).
+   - Problem bank authoring with hidden reference test cases.
+3. **Admin Command Center:**
+   - Global scheduling policy toggle (`Priority by Need` $\longleftrightarrow$ `FCFS`).
+   - Real-time Allocation Drift Reconciliation button (triggers E3 audit).
+   - Host Health Admission Pause/Resume emergency controls.
+4. **Live Telemetry & Recovery Audit Log:**
+   - Real-time timeline of worker crashes, SIGTERM/SIGKILL termination events, and retry progression.
+
+---
+
+## 5. End-to-End Execution Workflows (Concrete Examples)
+
+### Example 1: Standard Code Evaluation (`AC` Verdict)
+*Scenario:* Student `01FE24BCS114` submits a Python solution to Problem 1 ("Sum of Two Numbers") during normal lab hours.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Student
+    participant API as E4: FastAPI REST
+    participant E2 as E2: Scheduler
+    participant E3 as E3: Allocation
+    participant E1 as E1: Execution
+    participant E4 as E4: State & Heartbeat
+    participant WS as WebSocket Hub
+
+    Student->>API: POST /api/jobs (code_eval, 1000m CPU, 512 MiB RAM)
+    API->>E4: Verify Session & RBAC
+    API->>E2: Validate Request Limits
+    E2->>E4: Transition START -> QUEUED
+    E2->>E2: Insert into Priority Queue (Need Class 2)
+    API-->>Student: 201 Created (job_id=101)
+    
+    Note over E2,E3: Admission Cycle Loop (every 500ms)
+    E2->>E2: Pop Job 101 from Queue
+    E2->>E4: Transition QUEUED -> ADMITTED
+    E2->>E3: Request Allocation(1000m CPU, 512 MiB RAM)
+    E3->>E3: Lock Rows (id 1, 2) in Ascending Order
+    E3->>E3: Verify Available Capacity
+    E3->>E3: Commit Allocation (alloc_id=50)
+    E3->>E4: Transition ADMITTED -> ALLOCATED
+    E3-->>WS: Broadcast CAPACITY_CHANGED
+    
+    E3->>E1: Dispatch Job 101 to Execution Supervisor
+    E1->>E4: Transition ALLOCATED -> RUNNING
+    E1->>E4: Register Worker (attempt_id=1)
+    
+    loop Every 2.0 Seconds
+        E1->>E4: Send Heartbeat (attempt_id=1)
+    end
+    
+    E1->>E1: Execute Solution against Hidden Test Cases
+    E1->>E1: All Outputs Match Expected Reference
+    E1->>E4: Record Verdict: ACCEPTED (AC)
+    E1->>E4: Transition RUNNING -> COMPLETED
+    
+    E1->>E3: Release Resources (job_id=101)
+    E3->>E3: Lock Allocation & Subtract Capacity
+    E3->>E4: Transition COMPLETED -> RELEASED
+    E3-->>WS: Broadcast CAPACITY_CHANGED
+    E4-->>WS: Broadcast STATE_CHANGED(RELEASED)
+    WS-->>Student: Live UI Updates: Status Badge = ACCEPTED
+```
+
+---
+
+### Example 2: Infinite Loop & Timeout Enforcement (`TLE` Verdict)
+*Scenario:* A student submits code with `while True: pass` and a 2.0-second time limit.
+
+1. **Submission & Allocation:** Job is admitted, allocated 1,000m CPU and 512 MiB RAM, and transitions to `RUNNING`.
+2. **Supervisor Monitoring:** E1 spawns the worker process and starts an active wall-clock stopwatch.
+3. **Timeout Breach:** At $t = 2.05\text{s}$, E1 detects that wall-clock time exceeded `time_limit_s=2`.
+4. **Stop-and-Confirm Invocation:**
+   - E1 sends `SIGTERM` to the process group.
+   - Waits up to 2.0s grace period. If process does not exit, sends `SIGKILL`.
+   - Checks `proc.poll()` to confirm exit.
+5. **Verdict Assignment:** E1 records `attempt.verdict = "Time Limit Exceeded"` and `attempt.end_reason = "timeout"`.
+6. **State & Cleanup:** Job transitions `RUNNING` $\to$ `FAILED` $\to$ `RELEASED`. Resources are restored to E3 pool immediately.
+
+---
+
+### Example 3: High-Priority Exam vs. Starving Batch Workload
+*Scenario:*
+- At $t=0$, Student A submits Job 901 (Batch background job, Need Class 4).
+- The compute server is temporarily 100% busy, so Job 901 waits in the queue.
+- At $t=50\text{s}$, Student B submits Job 902 (Exam session problem, Need Class 1).
+- At $t=55\text{s}$, some capacity frees up.
+- **Normal Priority Decision:** The scheduler checks the priority heap. Job 902 (Class 1) has higher priority than Job 901 (Class 4). Job 902 is admitted first.
+- **Starvation Guard Trigger (BR-10):**
+  At $t=65\text{s}$, Job 901 has waited 65 seconds ($> 60.0\text{s}$). Even if more Class 1 exam jobs arrive, E2's anti-starvation guard activates:
+  > *"Starvation guard triggered! Oldest job 901 has waited 65.1s. Designated as sole candidate for this cycle."*
+  Job 901 is immediately promoted and admitted, preventing starvation.
+
+---
+
+### Example 4: GPU-Intensive Job & Best-Fit VRAM Allocation
+*Scenario:* A student submits a deep learning script requesting 8,000 MiB VRAM.
+- **Host GPU State:**
+  - GPU 0: 16,384 MiB total, 1,639 MiB reserved, 6,000 MiB allocated $\to$ **8,745 MiB available**.
+  - GPU 1: 16,384 MiB total, 1,639 MiB reserved, 2,000 MiB allocated $\to$ **12,745 MiB available**.
+- **Allocation Logic:**
+  - Both GPUs have enough VRAM ($\ge 8,000\text{ MiB}$).
+  - E3's **Best-Fit Algorithm** calculates remaining headroom:
+    - GPU 0 remaining after allocation: $8,745 - 8,000 = 745\text{ MiB}$.
+    - GPU 1 remaining after allocation: $12,745 - 8,000 = 4,745\text{ MiB}$.
+  - E3 selects **GPU 0** because it minimizes leftover fragmented space ($745 < 4,745$), preserving the larger contiguous block on GPU 1 for subsequent larger jobs.
+- **Single-GPU Rule Check:** E3 verifies that the entire 8,000 MiB is placed on GPU 0. Splitting across GPU 0 and GPU 1 is strictly disallowed.
+
+---
+
+### Example 5: Worker Process Crash & 4-Step Auto-Recovery
+*Scenario:* A C++ solution triggers a kernel segmentation fault or process termination without sending clean exit signals.
+
+```
+[Time = 0.0s] Worker process starts (attempt_id=1, job_id=500). Status: ALIVE.
+[Time = 2.0s] Normal heartbeat received by E4.
+[Time = 3.5s] Worker segfaults and terminates abruptly.
+[Time = 6.0s] Worker has sent no heartbeat for 4.0s (still within 6s grace).
+[Time = 8.1s] E4 heartbeat sweep runs:
+              Current Time - Last Beat = 6.1s (> 6.0s threshold).
+              -> Worker flagged as LOST.
+              
+[Time = 8.12s] STEP 1: E4 marks attempt 1 ended with end_reason='worker_lost'.
+[Time = 8.13s] STEP 2: E4 calls E1 StopAndConfirmManager to kill any dangling child processes.
+[Time = 8.14s] STEP 3: E4 calls E3 to release CPU, RAM, and GPU capacity back to pool.
+[Time = 8.15s] STEP 4: E4 inspects job.retry_count (currently 0 < 2):
+              - Increments retry_count = 1.
+              - Transitions job state from RELEASED -> QUEUED.
+              - E2 inserts job back into queue preserving its original submitted_at timestamp.
+              - Total recovery cycle completed in 0.03 seconds!
+              
+[Time = 9.0s] Next admission cycle admits Job 500 as attempt 2.
+```
+
+---
+
+### Example 6: User-Initiated Job Cancellation
+*Scenario:* A student realizes they submitted the wrong file and clicks **Cancel** in the web dashboard.
+- **Case A: Job is `QUEUED`:**
+  - E2 immediately removes the entry from the queue.
+  - Job transitions `QUEUED` $\to$ `CANCELLED` $\to$ `RELEASED`. No resources were locked, so no allocation release is needed.
+- **Case B: Job is `RUNNING`:**
+  - API issues a cancellation request to E4.
+  - E1 invokes `StopAndConfirmManager` to terminate the worker process immediately.
+  - Job transitions `RUNNING` $\to$ `CANCELLED`.
+  - E3 releases allocated resources back to the pool.
+  - Job transitions `CANCELLED` $\to$ `RELEASED`.
+
+---
+
+## 6. Exhaustive Edge Cases & Failure Handling
+
+| # | Edge Case Scenario | Potential Catastrophe | Orchestration Defense Mechanism |
+|---|---|---|---|
+| **EC-01** | **Head-of-Line (HOL) Blocking in FCFS** | Front-of-queue job requests 16 GB RAM when only 8 GB is free. All smaller jobs behind it are blocked indefinitely. | In `Priority by Need` mode, the scheduler skips blocked candidates to admit smaller fitting jobs. In strict `FCFS`, HOL blocking is explicitly enforced per specification until resources free up. |
+| **EC-02** | **Concurrent Allocation Race** | Two jobs simultaneously request the final 500m CPU. Both read "500m free" and over-allocate to 1000m. | E3 uses `SELECT FOR UPDATE` on the unified `resources` table. Locks are acquired in **strictly ascending `resource_id` order**. The second transaction is blocked until the first commits, at which point capacity re-check safely returns `REFUSED`. |
+| **EC-03** | **Double-Release / Idempotency Attack** | Two concurrent network requests call `/release` for the same job, refunding double the resources to the host. | E3 uses an atomic `ALREADY_RELEASED` guard. It queries the allocation where `released_at IS NULL` with an exclusive row lock. The second caller finds no open allocation and exits with zero-effect. |
+| **EC-04** | **Stale Heartbeat from Dead Worker** | A delayed heartbeat arrives from an attempt that was already declared `LOST`. | `HeartbeatMonitorService` verifies `WorkerLiveness.status == WorkerStatus.ALIVE`. If status is `LOST` or `TERMINATED`, the late heartbeat is discarded and returns `False`. |
+| **EC-05** | **Retry Exhaustion (3rd Failure)** | A buggy submission crashes continuously, entering an infinite requeue loop. | E4 enforces `retry_count < 2`. After 2 retries (3 total attempts), the recovery coordinator permanently flags the job as `FAILED` $\to$ `RELEASED`, preventing infinite retry loops. |
+| **EC-06** | **Physical Host RAM Exhaustion** | Background processes or memory leaks push physical host memory below 512 MiB. | E4's `HostHealthGuard` checks physical RAM every 5.0s. If available memory drops below 512 MiB, admission is paused automatically, holding all queued workloads until memory is freed. |
+| **EC-07** | **Zero Allocation Refusal & Rollback** | Job requests CPU, RAM, and GPU. CPU and RAM succeed, but GPU has insufficient VRAM. | Atomic database transaction. If GPU allocation fails, the entire transaction rolls back via `session.rollback()`. CPU and RAM allocations are discarded cleanly; no partial allocation ever occurs. |
+| **EC-08** | **Windows vs. Linux Subprocess Compatibility** | Windows GCC appends `.exe` automatically, breaking standard UNIX path checks. | E1 probes both `bin_path` and `bin_path.with_suffix('.exe')` to ensure compilation and execution run identically on Windows and Ubuntu 24.04. |
+| **EC-09** | **FastAPI Asyncio Loopback Isolation** | Windows Proactor IOCP loopback socket creation fails inside restricted sandboxes. | The test suite, server, and benchmarks support explicit loopback configuration, running clean in standard and bypass execution modes without async hangs. |
+
+---
+
+## 7. System Verification & Quick Reference Cheat Sheet
+
+### Core State Reference
+| State | Description | Permitted Next States |
+|---|---|---|
+| `START` | Workload validated and accepted by API | `QUEUED` |
+| `QUEUED` | Waiting in scheduling queue | `ADMITTED`, `CANCELLED` |
+| `ADMITTED` | Selected by scheduler for current cycle | `ALLOCATED`, `QUEUED` (if E3 refuses) |
+| `ALLOCATED`| E3 committed CPU, RAM, GPU capacity | `RUNNING`, `CANCELLED` |
+| `RUNNING`  | Worker executing in isolated sandbox | `COMPLETED`, `FAILED`, `CANCELLED` |
+| `COMPLETED`| Finished execution cleanly (e.g. `AC`) | `RELEASED` |
+| `FAILED`   | Timed out, crashed, or non-zero exit | `RELEASED` |
+| `CANCELLED`| Terminated by user or administrator | `RELEASED` |
+| `RELEASED` | E3 released all capacity back to pool | `QUEUED` (Auto-recovery retry only) |
+
+### User Role Permissions
+| Action | Student | Faculty | Administrator |
+|---|:---:|:---:|:---:|
+| Submit Workloads (`code_eval`, `cpu_intensive`, `gpu_training`) | Yes | Yes | Yes |
+| View Own Jobs & Detailed Test Verdicts | Yes | Yes | Yes |
+| Cancel Own Eligible Jobs | Yes | Yes | Yes |
+| Manage Examination & Lab Sessions | No | Yes | Yes |
+| Create Problems & Hidden Test Cases | No | Yes | Yes |
+| Toggle Global Scheduling Policy (`Priority` vs `FCFS`) | No | No | Yes |
+| Trigger Allocation Reconciliation & Drift Repair | No | No | Yes |
+| Emergency Pause / Resume Admission | No | No | Yes |
+
+### CLI Commands for Verification
+```powershell
+# 1. Start the Backend API & Orchestrator
+uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
+
+# 2. Start the Frontend React Web Dashboard
+cd frontend
+npm run dev
+
+# 3. Run the Automated Test Suite (All 34 Tests)
+python -m pytest backend/tests -v
+
+# 4. Run All 5 Empirical Benchmarks
+python scripts/benchmarks/bench_v1_validation.py
+python scripts/benchmarks/bench_b1_throughput.py
+python scripts/benchmarks/bench_b2_starvation.py
+python scripts/benchmarks/bench_f1_recovery.py
+python scripts/benchmarks/bench_r1_code_eval.py
+```
+
+### Pre-Seeded Default Accounts
+- **Student:** `01FE24BCS114` / `password123`
+- **Faculty:** `faculty1` / `password123`
+- **Administrator:** `admin` / `password123`
