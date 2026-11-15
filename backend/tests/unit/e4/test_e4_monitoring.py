@@ -148,7 +148,7 @@ def test_heartbeat_reception_and_worker_loss_sweep(db_session):
 
     # 4. Sweep should detect loss
     lost_ids = hb.sweep_lost_workers(db_session)
-    assert 10 in lost_ids
+    assert 10 in [w.attempt_id if hasattr(w, "attempt_id") else w for w in lost_ids]
     assert liveness.status == WorkerStatus.LOST.value
 
     # 5. Subsequent late heartbeat must be ignored
