@@ -165,6 +165,15 @@ def run_r1_benchmark():
             print(f"Test 5 [Invalid C Syntax]: Expected Compile Failure ➔ Result: ok={ok}")
             assert ok is False
 
+            # Mark all test jobs released at end of benchmark
+            from datetime import datetime, timezone
+            for j in session.query(Job).filter(Job.job_id.in_(test_job_ids)).all():
+                j.state = "released"
+            for a in session.query(Attempt).filter(Attempt.job_id.in_(test_job_ids)).all():
+                if a.ended_at is None:
+                    a.ended_at = datetime.now(timezone.utc)
+            session.commit()
+
     print("=" * 60)
     print("BENCHMARK R1 PASSED: Code evaluation verdict accuracy verified!\n")
 

@@ -233,10 +233,10 @@ class SystemOrchestrator:
                 time.sleep(0.5)
 
     def _heartbeat_sweep_loop(self):
-        logger.info("Heartbeat sweep loop started (2.0s cycle, 6.0s loss threshold).")
+        logger.info(f"Heartbeat sweep loop started ({settings.LIVENESS_SWEEP_INTERVAL_SECONDS}s cycle, {settings.WORKER_LOST_TIMEOUT_SECONDS}s loss threshold).")
         while self._running:
             try:
-                time.sleep(2.0)
+                time.sleep(settings.LIVENESS_SWEEP_INTERVAL_SECONDS)
                 with SessionLocalSync() as session:
                     lost_workers = self.e4_heartbeat.sweep_lost_workers(session)
                     for worker in lost_workers:

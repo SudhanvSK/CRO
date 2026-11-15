@@ -411,8 +411,22 @@ class ResourceAllocationService:
         """
         Authoritative reconciliation repair:
         Resets stored allocated amounts to strictly match open allocation items.
+        Guards against repairing blindly while active jobs are in-flight (BR-05).
         """
-        resources = session.query(Resource).all()
+        active_jobs = session.query(Job).filter(Job.state.in_(["allocated", "running"])).all()
+        if active_jobs:
+            active_ids = [j.job_id for j in active_jobs]
+            raise RuntimeError(
+                f"Cannot repair resource totals while {len(active_jobs)} active jobs are in-flight "
+                f"(Job IDs: {active_ids}). Wait for active jobs to complete or release before repairing drift."
+            )
+
+        is_sqlite = (session.bind and session.bind.dialect.name == "sqlite")
+        query = session.query(Resource).order_by(Resource.resource_id.asc())
+        if not is_sqlite:
+            query = query.with_for_update()
+        resources = query.all()
+
         repaired = []
         for r in resources:
             sum_open = session.query(

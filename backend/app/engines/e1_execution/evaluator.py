@@ -79,7 +79,12 @@ class CodeEvaluator:
         case_verdicts: List[TestCaseVerdict] = []
         overall_verdict = VerdictType.ACCEPTED
 
+        from app.engines.e4_monitoring.heartbeat_service import heartbeat_service
+
         for tc in test_cases:
+            # Trusted supervisor heartbeat for active attempt
+            heartbeat_service.record_heartbeat(session, attempt_id)
+
             # Read input file
             input_content = ""
             if os.path.exists(tc.input_path):

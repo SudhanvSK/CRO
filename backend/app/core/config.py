@@ -55,6 +55,7 @@ class Settings(BaseModel):
 
     # Monitoring & Recovery (E4)
     HEARTBEAT_INTERVAL_SECONDS: float = float(os.getenv("HEARTBEAT_INTERVAL_SECONDS", "2.0"))
+    LIVENESS_SWEEP_INTERVAL_SECONDS: float = float(os.getenv("LIVENESS_SWEEP_INTERVAL_SECONDS", "1.0"))
     WORKER_LOST_TIMEOUT_SECONDS: float = float(os.getenv("WORKER_LOST_TIMEOUT_SECONDS", "6.0"))
     MAX_JOB_RETRIES: int = int(os.getenv("MAX_JOB_RETRIES", "2"))
     WEBSOCKET_PUSH_INTERVAL_SECONDS: float = float(os.getenv("WEBSOCKET_PUSH_INTERVAL_SECONDS", "0.5"))

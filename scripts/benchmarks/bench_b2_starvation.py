@@ -119,6 +119,13 @@ def run_b2_benchmark():
     print(f"\nResult: Admitted Job #{admitted_id}")
     assert admitted_id == 901, f"Expected starving job 901 to be admitted first, but got {admitted_id}"
 
+    # Clean up jobs at end of benchmark
+    with SessionLocalSync() as session:
+        from app.models.jobs import Job
+        for j in session.query(Job).filter(Job.job_id.in_([901, 902])).all():
+            j.state = "released"
+        session.commit()
+
     print("=" * 60)
     print("BENCHMARK B2 PASSED: 60s Anti-Starvation Guard (BR-10) verified successfully!\n")
 

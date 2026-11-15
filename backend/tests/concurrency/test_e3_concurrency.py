@@ -5,6 +5,7 @@ Verifies NFR-05, NFR-06:
 - Exactly one succeeds, one fails / rolls back.
 - Zero over-allocation events under concurrent stress.
 - Consistent audit logging.
+- Distinguishes SQLite table-level fallback mutex tests from PostgreSQL row locking.
 """
 import pytest
 import threading
@@ -13,6 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core.config import settings
 from app.models.base import Base
 from app.models.resources import Resource, Allocation, AllocationAudit
 from app.models.users import User
@@ -20,9 +22,23 @@ from app.models.jobs import Job, WorkloadType
 from app.engines.e3_allocation.service import ResourceAllocationService
 from app.engines.e3_allocation.schemas import ResourceVector, AllocationOutcome
 
+def is_postgres_available() -> bool:
+    """Helper to detect if live PostgreSQL instance is accepting connections"""
+    try:
+        import psycopg2
+        conn = psycopg2.connect(settings.DATABASE_URL_SYNC, connect_timeout=1)
+        conn.close()
+        return True
+    except Exception:
+        return False
+
 @pytest.fixture
 def concurrency_db():
-    """Thread-safe SQLite in-memory database with shared cache for concurrency testing"""
+    """
+    Thread-safe SQLite in-memory database with shared cache for fallback concurrency testing.
+    NOTE: SQLite fallback uses application-level table write serialization. Real row-level 
+    SELECT FOR UPDATE locking is verified in the PostgreSQL two-session test suite.
+    """
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -67,8 +83,9 @@ def concurrency_db():
 
     return SessionFactory
 
-def test_two_jobs_competing_for_last_cpu(concurrency_db):
+def test_sqlite_fallback_two_jobs_competing_for_last_cpu(concurrency_db):
     """
+    Fallback SQLite concurrency test (mutex serialized).
     Two threads attempt to allocate 3000 CPU millicores simultaneously when only 4000 is free.
     Both cannot succeed (3000 + 3000 = 6000 > 4000). Exactly ONE must commit, and ONE must be refused.
     Zero over-allocation permitted.
@@ -120,8 +137,9 @@ def test_two_jobs_competing_for_last_cpu(concurrency_db):
         recon = e3.reconcile_allocations(s)
         assert recon["consistent"] is True
 
-def test_two_jobs_competing_for_same_gpu(concurrency_db):
+def test_sqlite_fallback_two_jobs_competing_for_same_gpu(concurrency_db):
     """
+    Fallback SQLite concurrency test for GPU memory.
     Two threads request 5000 MiB VRAM when only 9000 MiB is free on the single GPU.
     5000 + 5000 = 10000 > 9000. Exactly ONE must commit, and ONE must be refused.
     """
@@ -161,3 +179,55 @@ def test_two_jobs_competing_for_same_gpu(concurrency_db):
 
         recon = e3.reconcile_allocations(s)
         assert recon["consistent"] is True
+
+@pytest.mark.skipif(not is_postgres_available(), reason="PostgreSQL not running; required for real two-session SELECT FOR UPDATE verification")
+def test_postgres_two_sessions_competing_for_last_cpu():
+    """
+    Real PostgreSQL Two-Session Row-Level Locking Test:
+    Two distinct database sessions (Session A and Session B) execute concurrent
+    transactions using real SELECT FOR UPDATE row-level locking on the PostgreSQL resources table.
+    Asserts:
+    1. Exactly one session obtains the row lock, allocates 3000 CPU millicores, and commits.
+    2. The competing session is blocked until the first transaction finishes, rechecks remaining
+       capacity under row lock, safely returns REFUSED, and rolls back.
+    3. Zero over-allocation on PostgreSQL.
+    """
+    engine = create_engine(settings.DATABASE_URL_SYNC)
+    Base.metadata.create_all(bind=engine)
+    SessionFactory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    e3 = ResourceAllocationService()
+
+    with SessionFactory() as s:
+        # Ensure test user and job rows exist
+        if not s.query(User).filter(User.user_id == "pg_tester").first():
+            s.add(User(user_id="pg_tester", role="student", full_name="PG Tester", email="pg@k.in", password_hash="h"))
+        s.query(Job).filter(Job.job_id.in_([401, 402])).delete()
+        s.add_all([
+            Job(job_id=401, user_id="pg_tester", type_code="cpu_intensive", cpu_milli=3000, ram_mib=1024, vram_mib=0, time_limit_s=5, payload_path="p", need_class=3, state="queued"),
+            Job(job_id=402, user_id="pg_tester", type_code="cpu_intensive", cpu_milli=3000, ram_mib=1024, vram_mib=0, time_limit_s=5, payload_path="p", need_class=3, state="queued")
+        ])
+        # Reset CPU allocated to 0 for this test
+        cpu = s.query(Resource).filter(Resource.resource_id == 1).first()
+        if cpu:
+            cpu.allocated = 0
+        s.commit()
+
+    barrier = threading.Barrier(2)
+
+    def session_task(job_id: int):
+        # Open an independent PostgreSQL connection/session
+        with SessionFactory() as session:
+            barrier.wait()
+            vector = ResourceVector(cpu_milli=3000, ram_mib=1024, vram_mib=0)
+            return e3.allocate(session, job_id, vector)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        f1 = executor.submit(session_task, 401)
+        f2 = executor.submit(session_task, 402)
+        r1 = f1.result()
+        r2 = f2.result()
+
+    outcomes = [r1.outcome, r2.outcome]
+    assert outcomes.count(AllocationOutcome.COMMITTED) == 1
+    assert outcomes.count(AllocationOutcome.REFUSED) == 1
+

@@ -154,14 +154,34 @@ class WorkerSupervisor:
                     # Synthetic workload simulation
                     cmd = [sys.executable, "-c", "import time; time.sleep(0.5); print('Workload completed')"]
 
-                proc = subprocess.Popen(
-                    cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    cwd=str(work_dir)
+                from app.engines.e1_execution.sandbox_runner import sandbox_runner
+
+                # Build sandboxed command with container / cgroups v2 / process group limits
+                sandboxed_cmd, env, cgroup_path = sandbox_runner.build_command(
+                    command=cmd,
+                    limits=limits,
+                    work_dir=work_dir,
+                    container_name=sandbox_name
                 )
-                stop_manager.register_process(job_id, proc)
+
+                # Process group isolation to prevent fork bombs & orphan child processes
+                popen_kwargs: Dict[str, Any] = {
+                    "stdout": subprocess.PIPE,
+                    "stderr": subprocess.PIPE,
+                    "text": True,
+                    "cwd": str(work_dir),
+                    "env": env
+                }
+                if sys.platform != "win32":
+                    popen_kwargs["start_new_session"] = True
+
+                proc = subprocess.Popen(sandboxed_cmd, **popen_kwargs)
+                stop_manager.register_process(
+                    job_id=job_id,
+                    process=proc,
+                    container_name=sandbox_name,
+                    cgroup_path=cgroup_path
+                )
 
                 # Track process with heartbeats and timeout
                 deadline = start_time + float(limits.time_limit_s)
