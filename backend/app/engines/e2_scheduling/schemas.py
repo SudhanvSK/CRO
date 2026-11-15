@@ -16,7 +16,7 @@ class WorkloadSubmission(BaseModel):
     ram_mib: int = Field(..., gt=0)
     vram_mib: int = Field(default=0, ge=0)
     time_limit_s: int = Field(..., gt=0)
-    payload_path: str = Field(..., min_length=1)
+    payload_path: Optional[str] = None
     lab_session_id: Optional[int] = None
     problem_id: Optional[int] = None
 

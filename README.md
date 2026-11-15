@@ -66,38 +66,80 @@ Authoritative design specifications are stored in [`docs/`](docs/):
 * [`docs/state_transition_reference.md`](docs/state_transition_reference.md) — Finite-state machine reference and database trigger logic.
 * [`docs/conflict_and_open_questions.md`](docs/conflict_and_open_questions.md) — Historical resolution of architectural trade-offs.
 * [`docs/implementation_roadmap.md`](docs/implementation_roadmap.md) — 9-phase development plan.
+* [`docs/test-reports/benchmark_and_verification_report.md`](docs/test-reports/benchmark_and_verification_report.md) — Verification & Empirical Benchmark Report (V1, B1, B2, F1, R1).
 
 ---
 
-## 5. Getting Started
+## 5. Default Credentials & Role Accounts
+
+The application automatically seeds standard test accounts upon first startup:
+
+| Role | User ID | Password | Permissions & View |
+| :--- | :--- | :--- | :--- |
+| **Student** | `01FE24BCS114` | `StudentPassword123` | Submit workloads, view own jobs, view results & timeline, cancel own jobs. |
+| **Faculty** | `faculty1` | `FacultyPassword123` | Schedule exam/lab sessions (derives Need Class 1/2), create problems & test cases. |
+| **Administrator** | `admin` | `AdminPassword123` | Full access, toggle FCFS vs Need policy, pause/resume admission, run reconciliation audit. |
+
+---
+
+## 6. Getting Started
 
 ### Local Setup (Backend)
-1. Clone the repository:
+1. Clone the repository and navigate into it:
    ```bash
-   git clone <repo_url>
    cd computing-resource-orchestrator
    ```
-2. Create and activate a Python virtual environment:
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows: .\venv\Scripts\activate
-   ```
-3. Install backend dependencies:
+2. Activate your virtual environment and install backend dependencies:
    ```bash
    pip install -r backend/requirements.txt
    ```
-4. Copy the environment configuration:
+3. Start the backend server:
    ```bash
-   cp .env.example .env
+   python -m uvicorn app.main:app --app-dir backend --reload --port 8000
    ```
-5. Run tests:
+   * **Swagger UI / API Docs:** http://localhost:8000/docs
+   * **WebSocket Telemetry Stream:** `ws://localhost:8000/ws/events`
+
+### Local Setup (Frontend)
+1. Navigate into `frontend/` and install dependencies:
    ```bash
-   pytest backend/tests
+   cd frontend
+   npm install
    ```
-6. Start backend development server:
+2. Start the development server (proxies `/api` and `/ws` to port 8000):
    ```bash
-   uvicorn app.main:app --app-dir backend --reload --port 8000
+   npm run dev
    ```
+   * **Web Dashboard:** http://localhost:3000
+3. Build for production:
+   ```bash
+   npm run build
+   ```
+
+### Running Test Suites
+Run the full 34-test automated suite (unit, concurrency, and E2E integration tests):
+```bash
+python -m pytest backend/tests -v
+```
+
+### Running Empirical Benchmark Suites
+Run the benchmark scripts located in `scripts/benchmarks/`:
+```bash
+# 1. Validation Performance (1,000 requests, NFR-03)
+python scripts/benchmarks/bench_v1_validation.py
+
+# 2. Sustained Throughput (100 jobs, NFR-02)
+python scripts/benchmarks/bench_b1_throughput.py
+
+# 3. 60-Second Anti-Starvation Guard (BR-10)
+python scripts/benchmarks/bench_b2_starvation.py
+
+# 4. Deterministic 4-Step Worker Recovery (BR-11, BR-12, NFR-08)
+python scripts/benchmarks/bench_f1_recovery.py
+
+# 5. Code Evaluation Accuracy Matrix (FR-09)
+python scripts/benchmarks/bench_r1_code_eval.py
+```
 
 ### Docker Compose
 Run the entire platform (PostgreSQL, Backend, Frontend) with one command:

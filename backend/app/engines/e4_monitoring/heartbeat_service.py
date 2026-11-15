@@ -58,11 +58,11 @@ class HeartbeatMonitorService:
         session.commit()
         return True
 
-    def sweep_lost_workers(self, session: Session) -> List[int]:
+    def sweep_lost_workers(self, session: Session) -> List[WorkerLiveness]:
         """
         Sweeps the liveness table for active workers with no heartbeat for > 6 seconds.
         Marks worker lost (exactly once) and triggers recovery handlers.
-        Returns list of newly lost attempt_ids.
+        Returns list of newly lost WorkerLiveness records.
         """
         now = datetime.now(timezone.utc)
         threshold = now - timedelta(seconds=settings.WORKER_LOST_TIMEOUT_SECONDS)
@@ -75,11 +75,11 @@ class HeartbeatMonitorService:
             )
         ).all()
 
-        lost_attempt_ids = []
+        lost_records = []
         for w in lost_workers:
             # Mark lost once
             w.status = WorkerStatus.LOST.value
-            lost_attempt_ids.append(w.attempt_id)
+            lost_records.append(w)
             session.commit()
 
             logger.warning(
@@ -94,7 +94,7 @@ class HeartbeatMonitorService:
                 except Exception as e:
                     logger.error(f"Error in recovery handler for attempt_id={w.attempt_id}: {e}", exc_info=True)
 
-        return lost_attempt_ids
+        return lost_records
 
     def terminate_worker(self, session: Session, attempt_id: int) -> None:
         """Marks a worker cleanly terminated upon normal completion or shutdown"""

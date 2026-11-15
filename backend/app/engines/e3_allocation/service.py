@@ -407,6 +407,32 @@ class ResourceAllocationService:
             "details": results
         }
 
+    def repair_drift(self, session: Session) -> dict:
+        """
+        Authoritative reconciliation repair:
+        Resets stored allocated amounts to strictly match open allocation items.
+        """
+        resources = session.query(Resource).all()
+        repaired = []
+        for r in resources:
+            sum_open = session.query(
+                func.coalesce(func.sum(AllocationItem.amount), 0)
+            ).join(
+                Allocation, Allocation.allocation_id == AllocationItem.allocation_id
+            ).filter(
+                and_(
+                    AllocationItem.resource_id == r.resource_id,
+                    Allocation.status == "open"
+                )
+            ).scalar()
+
+            old_val = r.allocated
+            r.allocated = sum_open
+            repaired.append({"resource_id": r.resource_id, "kind": r.kind, "old": old_val, "repaired": sum_open})
+
+        session.commit()
+        return {"status": "repaired", "resources": repaired}
+
     def _record_refusal(self, session: Session, job_id: int, reason: str) -> None:
         """Safely records a refusal in allocation_audit without modifying capacity"""
         try:
