@@ -21,6 +21,56 @@ class HostHealthGuard:
     def is_admission_paused(self) -> bool:
         return self._admission_paused
 
+    def get_pause_reason(self) -> str:
+        return self._pause_reason or ""
+
+    @staticmethod
+    def get_free_memory_mb() -> float:
+        """Returns host free physical memory in MiB using OS-native methods"""
+        import sys
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                class MEMORYSTATUSEX(ctypes.Structure):
+                    _fields_ = [
+                        ("dwLength", ctypes.c_ulong),
+                        ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong),
+                        ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong),
+                        ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)
+                    ]
+                stat = MEMORYSTATUSEX()
+                stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+                ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat))
+                return float(stat.ullAvailPhys / (1024 * 1024))
+            except Exception:
+                return 16384.0
+        else:
+            # Linux / Ubuntu 24.04
+            try:
+                with open("/proc/meminfo", "r") as f:
+                    for line in f:
+                        if line.startswith("MemAvailable:"):
+                            kb = float(line.split()[1])
+                            return kb / 1024.0
+            except Exception:
+                pass
+            return 16384.0
+
+    def check_host_health(self, min_free_mb: float = 512.0) -> tuple[bool, Optional[str]]:
+        """
+        Periodically checks host telemetry. Returns (is_healthy, reason).
+        If available physical memory drops below min_free_mb, flags unhealthy.
+        """
+        free_mb = self.get_free_memory_mb()
+        if free_mb < min_free_mb:
+            return False, f"Host RAM exhausted: only {free_mb:.1f} MiB available (< {min_free_mb} MiB threshold)"
+        return True, None
+
     def pause_admission(self, reason: str = "Host memory pressure / backend unhealthy", actor: Optional[str] = None) -> None:
         if not self._admission_paused:
             self._admission_paused = True
@@ -46,9 +96,10 @@ class HostHealthGuard:
                 logger.error(f"Error notifying pause listener: {e}")
 
     def get_status(self) -> HostHealthStatus:
+        free_mb = self.get_free_memory_mb()
         return HostHealthStatus(
             is_healthy=not self._admission_paused,
-            free_memory_mb=16384.0, # Telemetry baseline
+            free_memory_mb=round(free_mb, 1),
             admission_paused=self._admission_paused,
             pause_reason=self._pause_reason
         )

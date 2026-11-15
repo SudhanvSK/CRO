@@ -33,6 +33,37 @@ def run_r1_benchmark():
         exp_path.write_text("15\n")
 
         with SessionLocalSync() as session:
+            from app.models.jobs import Job
+            from app.models.execution import TestResult, Attempt, TestCase, Problem
+            from app.models.users import WorkerLiveness
+
+            test_job_ids = [8101, 8102, 8103, 8104, 8105]
+
+            # Clean up test results and attempts from previous runs
+            old_attempts = session.query(Attempt).filter(Attempt.job_id.in_(test_job_ids)).all()
+            old_att_ids = [a.attempt_id for a in old_attempts]
+            if old_att_ids:
+                session.query(TestResult).filter(TestResult.attempt_id.in_(old_att_ids)).delete(synchronize_session=False)
+                session.query(WorkerLiveness).filter(WorkerLiveness.attempt_id.in_(old_att_ids)).delete(synchronize_session=False)
+                session.query(Attempt).filter(Attempt.attempt_id.in_(old_att_ids)).delete(synchronize_session=False)
+            session.query(Job).filter(Job.job_id.in_(test_job_ids)).delete(synchronize_session=False)
+
+            # Create dummy jobs for foreign key integrity
+            for jid in test_job_ids:
+                session.add(Job(
+                    job_id=jid,
+                    user_id="admin",
+                    type_code="code_eval",
+                    cpu_milli=1000,
+                    ram_mib=512,
+                    vram_mib=0,
+                    time_limit_s=5,
+                    payload_path="mock.py",
+                    need_class=2,
+                    state="running"
+                ))
+            session.commit()
+
             prob = Problem(
                 title="R1 Evaluation Matrix",
                 description="Sum two numbers",

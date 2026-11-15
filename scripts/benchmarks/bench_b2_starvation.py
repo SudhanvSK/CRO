@@ -26,6 +26,33 @@ def run_b2_benchmark():
 
     with SessionLocalSync() as session:
         from app.models.jobs import Job
+        from app.models.users import User, JobStateHistory
+        from app.models.execution import Attempt
+        from app.models.resources import Allocation, AllocationItem, AllocationAudit
+
+        # Clean up prior runs of jobs 901 and 902
+        for j_id in [901, 902]:
+            session.query(JobStateHistory).filter(JobStateHistory.job_id == j_id).delete()
+            session.query(Attempt).filter(Attempt.job_id == j_id).delete()
+            allocs = session.query(Allocation).filter(Allocation.job_id == j_id).all()
+            for a in allocs:
+                session.query(AllocationItem).filter(AllocationItem.allocation_id == a.allocation_id).delete()
+            session.query(Allocation).filter(Allocation.job_id == j_id).delete()
+            session.query(AllocationAudit).filter(AllocationAudit.job_id == j_id).delete()
+            session.query(Job).filter(Job.job_id == j_id).delete()
+
+        # Ensure users exist
+        for uid in ["starving_student", "exam_student"]:
+            if not session.query(User).filter(User.user_id == uid).first():
+                session.add(User(
+                    user_id=uid,
+                    role="student",
+                    full_name=uid.replace("_", " ").title(),
+                    email=f"{uid}@kletech.ac.in",
+                    password_hash="mock_hash"
+                ))
+        session.commit()
+
         j1 = Job(
             job_id=901,
             user_id="starving_student",
