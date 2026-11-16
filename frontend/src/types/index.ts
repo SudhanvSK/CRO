@@ -36,6 +36,7 @@ export interface JobSummary {
   time_limit_s: number;
   submitted_at: string;
   verdict?: string | null;
+  client_ip?: string | null;
 }
 
 export interface StateHistoryItem {
@@ -69,6 +70,7 @@ export interface JobDetail {
   state: JobState;
   need_class: number;
   retry_count: number;
+  client_ip?: string | null;
   resources: {
     cpu_milli: number;
     ram_mib: number;

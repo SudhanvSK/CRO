@@ -94,6 +94,7 @@ class Job(Base):
     need_class: Mapped[int] = mapped_column(Integer, nullable=False) # 1 (Highest) to 5
     state: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)
     retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    client_ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True) # Client device LAN IP
     submitted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), 
         default=lambda: datetime.now(timezone.utc), 

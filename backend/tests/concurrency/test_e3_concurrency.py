@@ -26,7 +26,8 @@ def is_postgres_available() -> bool:
     """Helper to detect if live PostgreSQL instance is accepting connections"""
     try:
         import psycopg2
-        conn = psycopg2.connect(settings.DATABASE_URL_SYNC, connect_timeout=1)
+        raw_dsn = settings.DATABASE_URL_SYNC.replace("postgresql+psycopg2://", "postgresql://")
+        conn = psycopg2.connect(raw_dsn, connect_timeout=1)
         conn.close()
         return True
     except Exception:

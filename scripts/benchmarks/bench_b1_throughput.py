@@ -16,9 +16,9 @@ from app.engines.e3_allocation.schemas import ResourceVector, AllocationOutcome
 from app.engines.e2_scheduling.scheduler import WorkloadSchedulingService
 from app.engines.e2_scheduling.schemas import WorkloadSubmission
 
-def run_b1_benchmark(n_jobs=100):
+def run_b1_benchmark(n_jobs=300):
     print("=" * 60)
-    print(f"BENCHMARK B1: Sustained Allocation & Execution Pipeline ({n_jobs} jobs)")
+    print(f"BENCHMARK B1: Sustained Pipeline Throughput ({n_jobs} Jobs)")
     print("=" * 60)
 
     init_db()

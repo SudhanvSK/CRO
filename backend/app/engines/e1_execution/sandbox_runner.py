@@ -167,14 +167,50 @@ class SandboxRunner:
 
         try:
             if sys.platform == "win32":
-                # Windows: Forcefully terminate entire process tree via taskkill
-                subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(pid)],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=grace_period_s + 1.0
-                )
-                return proc.poll() is not None or True
+                # Windows: Forcefully terminate entire process tree via native Win32 API
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                # Enumerate and terminate any child processes spawned by PID
+                try:
+                    import ctypes
+                    from ctypes import wintypes
+                    kernel32 = ctypes.windll.kernel32
+                    class PROCESSENTRY32(ctypes.Structure):
+                        _fields_ = [
+                            ("dwSize", wintypes.DWORD),
+                            ("cntUsage", wintypes.DWORD),
+                            ("th32ProcessID", wintypes.DWORD),
+                            ("th32DefaultHeapID", ctypes.POINTER(wintypes.ULONG)),
+                            ("th32ModuleID", wintypes.DWORD),
+                            ("cntThreads", wintypes.DWORD),
+                            ("th32ParentProcessID", wintypes.DWORD),
+                            ("pcPriClassBase", wintypes.LONG),
+                            ("dwFlags", wintypes.DWORD),
+                            ("szExeFile", ctypes.c_char * 260)
+                        ]
+                    h_snap = kernel32.CreateToolhelp32Snapshot(0x00000002, 0)
+                    if h_snap != -1:
+                        pe = PROCESSENTRY32()
+                        pe.dwSize = ctypes.sizeof(PROCESSENTRY32)
+                        if kernel32.Process32First(h_snap, ctypes.byref(pe)):
+                            while True:
+                                if pe.th32ParentProcessID == pid:
+                                    h_child = kernel32.OpenProcess(0x0001, False, pe.th32ProcessID)
+                                    if h_child:
+                                        kernel32.TerminateProcess(h_child, 1)
+                                        kernel32.CloseHandle(h_child)
+                                if not kernel32.Process32Next(h_snap, ctypes.byref(pe)):
+                                    break
+                        kernel32.CloseHandle(h_snap)
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=0.5)
+                except Exception:
+                    pass
+                return proc.poll() is not None
             else:
                 # POSIX: Send SIGTERM to process group
                 try:

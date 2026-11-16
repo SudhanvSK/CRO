@@ -10,7 +10,7 @@ import os
 import uuid
 from typing import Optional, List, Dict, Any
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
@@ -47,6 +47,7 @@ class JobSummaryItem(BaseModel):
     job_id: int
     type_code: str
     user_id: str
+    client_ip: Optional[str] = None
     state: str
     need_class: int
     cpu_milli: int
@@ -84,6 +85,7 @@ class AttemptDetailItem(BaseModel):
 class JobDetailResponse(BaseModel):
     job_id: int
     user_id: str
+    client_ip: Optional[str] = None
     type_code: str
     state: str
     need_class: int
@@ -96,10 +98,12 @@ class JobDetailResponse(BaseModel):
 @router.post("", response_model=JobSubmitResponse, status_code=status.HTTP_201_CREATED)
 def submit_job(
     req: JobSubmitRequest,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: SessionUser = Depends(get_current_user)
 ):
     """Submits a workload request into the orchestration pipeline"""
+    client_ip = request.client.host if request.client else "127.0.0.1"
     # If source code provided, save to disk payload
     payload_path = None
     if req.source_code:
@@ -140,6 +144,8 @@ def submit_job(
             user_id=current_user.user_id,
             submission=sub
         )
+        job.client_ip = client_ip
+        db.commit()
         # Notify orchestrator of new pending job
         system_orchestrator._admission_event.set()
 
@@ -194,6 +200,7 @@ def list_jobs(
                 job_id=j.job_id,
                 type_code=j.type_code,
                 user_id=j.user_id,
+                client_ip=j.client_ip,
                 state=j.state,
                 need_class=j.need_class,
                 cpu_milli=j.cpu_milli,
@@ -266,6 +273,7 @@ def get_job_detail(
     return JobDetailResponse(
         job_id=job.job_id,
         user_id=job.user_id,
+        client_ip=job.client_ip,
         type_code=job.type_code,
         state=job.state,
         need_class=job.need_class,

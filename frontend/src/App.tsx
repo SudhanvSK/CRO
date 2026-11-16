@@ -55,7 +55,7 @@ export const App: React.FC = () => {
 
   if (initializing) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0B0F19] text-slate-400 font-mono text-sm">
+      <div className="min-h-screen flex items-center justify-center bg-[#0B0F19] dark:bg-[#0B0F19] bg-[#F8FAFC] text-slate-400 font-mono text-sm">
         Initializing Computing Resource Orchestration System...
       </div>
     );
@@ -66,7 +66,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0B0F19] text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#0B0F19] dark:bg-[#0B0F19] bg-[#F8FAFC] text-slate-100 dark:text-slate-100 text-slate-800 transition-colors">
       {/* Navigation Header */}
       <Navbar
         user={currentUser}

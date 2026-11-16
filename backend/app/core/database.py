@@ -61,19 +61,41 @@ def init_db(engine=sync_engine):
     Creates all tables and seeds authoritative resource rows and workload types if not present.
     """
     Base.metadata.create_all(bind=engine)
+    # Ensure backwards compatibility for client_ip column on existing tables
+    try:
+        with engine.begin() as conn:
+            from sqlalchemy import text
+            dialect = engine.dialect.name
+            if dialect == "sqlite":
+                res = conn.execute(text("PRAGMA table_info(jobs)"))
+                cols = [row[1] for row in res.fetchall()]
+                if "client_ip" not in cols:
+                    conn.execute(text("ALTER TABLE jobs ADD COLUMN client_ip VARCHAR(64) DEFAULT '127.0.0.1'"))
+    except Exception:
+        pass
     with Session(engine) as session:
         # 1. Initialize Authoritative Capacity (E3)
         res_count = session.query(Resource).count()
+        mode = os.getenv("CAPACITY_MODE", "real_hardware").lower()
+
         if res_count == 0:
-            # 10% reserve bounds: reserved >= ceil(total * 0.10)
-            cpu_total = settings.TOTAL_CPU_MILLI
+            if mode == "real_hardware":
+                from app.core.hardware import hardware_detector
+                hw = hardware_detector.get_hardware_info()
+                cpu_total = hw.total_cpu_milli
+                ram_total = hw.total_ram_mib
+                gpus = hw.gpus
+            else:
+                cpu_total = settings.TOTAL_CPU_MILLI
+                ram_total = settings.TOTAL_RAM_MIB
+                from app.core.hardware import GPUDeviceInfo
+                gpus = [
+                    GPUDeviceInfo(index=i, model=f"NVIDIA GPU {i} (Emulated)", total_vram_mib=settings.GPU_VRAM_MIB, free_vram_mib=settings.GPU_VRAM_MIB)
+                    for i in range(settings.GPU_COUNT)
+                ]
+
             cpu_reserved = math.ceil(cpu_total * (settings.HOST_RESERVE_PERCENT / 100))
-
-            ram_total = settings.TOTAL_RAM_MIB
             ram_reserved = math.ceil(ram_total * (settings.HOST_RESERVE_PERCENT / 100))
-
-            gpu_total = settings.GPU_VRAM_MIB
-            gpu_reserved = math.ceil(gpu_total * (settings.HOST_RESERVE_PERCENT / 100))
 
             resources_to_seed = [
                 Resource(
@@ -93,14 +115,15 @@ def init_db(engine=sync_engine):
                     allocated=0
                 ),
             ]
-            for g_idx in range(settings.GPU_COUNT):
+            for g in gpus:
+                gpu_res = math.ceil(g.total_vram_mib * (settings.HOST_RESERVE_PERCENT / 100))
                 resources_to_seed.append(
                     Resource(
-                        resource_id=3 + g_idx, 
+                        resource_id=3 + g.index, 
                         kind="vram", 
-                        gpu_index=g_idx, 
-                        total=gpu_total, 
-                        reserved=gpu_reserved, 
+                        gpu_index=g.index, 
+                        total=g.total_vram_mib, 
+                        reserved=gpu_res, 
                         allocated=0
                     )
                 )
@@ -208,7 +231,6 @@ def init_db(engine=sync_engine):
         # 5. Initialize Default Problem & Test Cases (E1)
         prob_count = session.query(Problem).count()
         if prob_count == 0:
-            import os
             p1 = Problem(
                 problem_id=1,
                 created_by="faculty1",

@@ -209,6 +209,21 @@ class ApiService {
       body: JSON.stringify(data),
     });
   }
+  // --- System & Hardware Info ---
+  async getSystemInfo(): Promise<any> {
+    return this.request('/system/info');
+  }
+
+  async getNetworkInfo(): Promise<any> {
+    return this.request('/system/network');
+  }
+
+  async setCapacityMode(mode: string): Promise<any> {
+    return this.request('/system/capacity-mode', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    });
+  }
 }
 
 export const api = new ApiService();

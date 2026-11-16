@@ -50,7 +50,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({ jobId, onClose }
                 {job && <StatusBadge state={job.state} />}
               </div>
               <p className="text-xs text-slate-400 font-mono">
-                {job ? `${job.type_code} • User: ${job.user_id} • Need Class: ${job.need_class}` : 'Loading job details...'}
+                {job ? `${job.type_code} • User: ${job.user_id} • Client IP: ${job.client_ip || '127.0.0.1'} • Need Class: ${job.need_class}` : 'Loading job details...'}
               </p>
             </div>
           </div>

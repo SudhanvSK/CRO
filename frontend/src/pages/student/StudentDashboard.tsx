@@ -181,7 +181,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                   <tr key={j.job_id} className="hover:bg-white/5 transition-colors group">
                     <td className="py-3 px-4 font-bold text-slate-200">#{j.job_id}</td>
                     <td className="py-3 px-4 text-slate-300 font-sans font-medium">{j.type_code}</td>
-                    <td className="py-3 px-4 text-slate-400">{j.user_id}</td>
+                    <td className="py-3 px-4">
+                      <span className="text-slate-300 block">{j.user_id}</span>
+                      <span className="text-[10px] text-slate-500 font-mono block">IP: {j.client_ip || '127.0.0.1'}</span>
+                    </td>
                     <td className="py-3 px-4">
                       <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                         j.need_class === 1
