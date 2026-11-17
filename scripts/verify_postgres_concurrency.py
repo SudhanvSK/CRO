@@ -44,15 +44,17 @@ def run_postgres_concurrency_test():
 
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
+    from app.core.database import init_db
     from app.models.base import Base
     from app.models.resources import Resource, Allocation, AllocationItem, AllocationAudit
     from app.models.jobs import Job, WorkloadType
-    from app.models.users import User
+    from app.models.users import User, JobStateHistory
+    from app.models.execution import Attempt
     from app.engines.e3_allocation.service import ResourceAllocationService
     from app.engines.e3_allocation.schemas import ResourceVector, AllocationOutcome
 
     engine = create_engine(settings.DATABASE_URL_SYNC, pool_pre_ping=True)
-    Base.metadata.create_all(bind=engine)
+    init_db(engine=engine)
     SessionFactory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     e3 = ResourceAllocationService()
 
@@ -63,8 +65,19 @@ def run_postgres_concurrency_test():
         if not s.query(User).filter(User.user_id == "pg_tester").first():
             s.add(User(user_id="pg_tester", role="student", full_name="Postgres Tester", email="pg@k.in", password_hash="h"))
         
-        # Clean jobs
-        s.query(Job).filter(Job.job_id.in_([701, 702, 703, 704])).delete()
+        # Clean prior jobs & allocations in FK-safe order
+        test_job_ids = [701, 702, 703, 704]
+        alloc_ids = [a.allocation_id for a in s.query(Allocation).filter(Allocation.job_id.in_(test_job_ids)).all()]
+        s.query(JobStateHistory).filter(JobStateHistory.job_id.in_(test_job_ids)).delete(synchronize_session=False)
+        s.query(AllocationAudit).filter(
+            (AllocationAudit.job_id.in_(test_job_ids)) | 
+            (AllocationAudit.allocation_id.in_(alloc_ids))
+        ).delete(synchronize_session=False)
+        if alloc_ids:
+            s.query(AllocationItem).filter(AllocationItem.allocation_id.in_(alloc_ids)).delete(synchronize_session=False)
+        s.query(Allocation).filter(Allocation.job_id.in_(test_job_ids)).delete(synchronize_session=False)
+        s.query(Attempt).filter(Attempt.job_id.in_(test_job_ids)).delete(synchronize_session=False)
+        s.query(Job).filter(Job.job_id.in_(test_job_ids)).delete(synchronize_session=False)
         s.commit()
 
         # Seed known limited capacity:
@@ -72,17 +85,28 @@ def run_postgres_concurrency_test():
         # RAM: Total 50000, Reserved 5000 -> Allocatable = 45000
         # GPU 0: Total 10000, Reserved 1000 -> Allocatable = 9000
         cpu = s.query(Resource).filter(Resource.resource_id == 1).first()
-        if cpu:
+        if not cpu:
+            cpu = Resource(resource_id=1, kind="cpu", gpu_index=None, total=5000, reserved=1000, allocated=0)
+            s.add(cpu)
+        else:
             cpu.total = 5000
             cpu.reserved = 1000
             cpu.allocated = 0
+
         ram = s.query(Resource).filter(Resource.resource_id == 2).first()
-        if ram:
+        if not ram:
+            ram = Resource(resource_id=2, kind="ram", gpu_index=None, total=50000, reserved=5000, allocated=0)
+            s.add(ram)
+        else:
             ram.total = 50000
             ram.reserved = 5000
             ram.allocated = 0
+
         gpu = s.query(Resource).filter(Resource.resource_id == 3).first()
-        if gpu:
+        if not gpu:
+            gpu = Resource(resource_id=3, kind="vram", gpu_index=0, total=10000, reserved=1000, allocated=0)
+            s.add(gpu)
+        else:
             gpu.total = 10000
             gpu.reserved = 1000
             gpu.allocated = 0
@@ -169,6 +193,28 @@ def run_postgres_concurrency_test():
         rel2 = e3.release(s, committed_cpu_job)
         print(f"Release call 2 (Repeated): {rel2.outcome.value}")
         assert rel2.outcome.value == "ALREADY_RELEASED", "Second release must be zero-effect ALREADY_RELEASED"
+
+        # Final cleanup of test jobs 701-704 and allocations
+        test_job_ids = [701, 702, 703, 704]
+        alloc_ids = [a.allocation_id for a in s.query(Allocation).filter(Allocation.job_id.in_(test_job_ids)).all()]
+        s.query(JobStateHistory).filter(JobStateHistory.job_id.in_(test_job_ids)).delete(synchronize_session=False)
+        s.query(AllocationAudit).filter(
+            (AllocationAudit.job_id.in_(test_job_ids)) | 
+            (AllocationAudit.allocation_id.in_(alloc_ids))
+        ).delete(synchronize_session=False)
+        if alloc_ids:
+            s.query(AllocationItem).filter(AllocationItem.allocation_id.in_(alloc_ids)).delete(synchronize_session=False)
+        s.query(Allocation).filter(Allocation.job_id.in_(test_job_ids)).delete(synchronize_session=False)
+        s.query(Attempt).filter(Attempt.job_id.in_(test_job_ids)).delete(synchronize_session=False)
+        s.query(Job).filter(Job.job_id.in_(test_job_ids)).delete(synchronize_session=False)
+        
+        cpu = s.query(Resource).filter(Resource.resource_id == 1).first()
+        if cpu:
+            cpu.allocated = 0
+        gpu = s.query(Resource).filter(Resource.resource_id == 3).first()
+        if gpu:
+            gpu.allocated = 0
+        s.commit()
 
     print("\n" + "=" * 65)
     print("ALL REAL POSTGRESQL TWO-SESSION CONCURRENCY TESTS PASSED!")

@@ -15,9 +15,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.config import settings
+from app.core.database import init_db
 from app.models.base import Base
-from app.models.resources import Resource, Allocation, AllocationAudit
-from app.models.users import User
+from app.models.resources import Resource, Allocation, AllocationItem, AllocationAudit
+from app.models.users import User, JobStateHistory
+from app.models.execution import Attempt
 from app.models.jobs import Job, WorkloadType
 from app.engines.e3_allocation.service import ResourceAllocationService
 from app.engines.e3_allocation.schemas import ResourceVector, AllocationOutcome
@@ -194,23 +196,57 @@ def test_postgres_two_sessions_competing_for_last_cpu():
     3. Zero over-allocation on PostgreSQL.
     """
     engine = create_engine(settings.DATABASE_URL_SYNC)
-    Base.metadata.create_all(bind=engine)
+    init_db(engine=engine)
     SessionFactory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     e3 = ResourceAllocationService()
 
     with SessionFactory() as s:
-        # Ensure test user and job rows exist
+        # Ensure test user exists
         if not s.query(User).filter(User.user_id == "pg_tester").first():
             s.add(User(user_id="pg_tester", role="student", full_name="PG Tester", email="pg@k.in", password_hash="h"))
-        s.query(Job).filter(Job.job_id.in_([401, 402])).delete()
+        
+        # Clean any prior allocation, audit, and state history records for jobs 401 and 402 to respect FK constraints
+        target_jobs = [401, 402]
+        alloc_ids = [a.allocation_id for a in s.query(Allocation).filter(Allocation.job_id.in_(target_jobs)).all()]
+        s.query(JobStateHistory).filter(JobStateHistory.job_id.in_(target_jobs)).delete(synchronize_session=False)
+        s.query(AllocationAudit).filter(
+            (AllocationAudit.job_id.in_(target_jobs)) | 
+            (AllocationAudit.allocation_id.in_(alloc_ids))
+        ).delete(synchronize_session=False)
+        if alloc_ids:
+            s.query(AllocationItem).filter(AllocationItem.allocation_id.in_(alloc_ids)).delete(synchronize_session=False)
+        s.query(Allocation).filter(Allocation.job_id.in_(target_jobs)).delete(synchronize_session=False)
+        s.query(Attempt).filter(Attempt.job_id.in_(target_jobs)).delete(synchronize_session=False)
+        s.query(Job).filter(Job.job_id.in_(target_jobs)).delete(synchronize_session=False)
+        
+        # Add fresh test jobs
         s.add_all([
             Job(job_id=401, user_id="pg_tester", type_code="cpu_intensive", cpu_milli=3000, ram_mib=1024, vram_mib=0, time_limit_s=5, payload_path="p", need_class=3, state="queued"),
             Job(job_id=402, user_id="pg_tester", type_code="cpu_intensive", cpu_milli=3000, ram_mib=1024, vram_mib=0, time_limit_s=5, payload_path="p", need_class=3, state="queued")
         ])
-        # Reset CPU allocated to 0 for this test
+        
+        # Configure controlled CPU and RAM capacity:
+        # CPU: Total 5000, Reserved 1000 -> Allocatable = 4000
+        # When two jobs simultaneously request 3000 CPU millicores (3000 + 3000 = 6000 > 4000),
+        # exactly one can commit and one must be refused.
         cpu = s.query(Resource).filter(Resource.resource_id == 1).first()
-        if cpu:
+        if not cpu:
+            cpu = Resource(resource_id=1, kind="cpu", gpu_index=None, total=5000, reserved=1000, allocated=0)
+            s.add(cpu)
+        else:
+            cpu.total = 5000
+            cpu.reserved = 1000
             cpu.allocated = 0
+            
+        ram = s.query(Resource).filter(Resource.resource_id == 2).first()
+        if not ram:
+            ram = Resource(resource_id=2, kind="ram", gpu_index=None, total=50000, reserved=5000, allocated=0)
+            s.add(ram)
+        else:
+            ram.total = 50000
+            ram.reserved = 5000
+            ram.allocated = 0
+            
         s.commit()
 
     barrier = threading.Barrier(2)
@@ -231,4 +267,24 @@ def test_postgres_two_sessions_competing_for_last_cpu():
     outcomes = [r1.outcome, r2.outcome]
     assert outcomes.count(AllocationOutcome.COMMITTED) == 1
     assert outcomes.count(AllocationOutcome.REFUSED) == 1
+
+    with SessionFactory() as s:
+        cpu = s.query(Resource).filter(Resource.resource_id == 1).first()
+        assert cpu.allocated == 3000
+        assert cpu.allocated <= (cpu.total - cpu.reserved)
+        
+        # Clean up test rows
+        alloc_ids = [a.allocation_id for a in s.query(Allocation).filter(Allocation.job_id.in_([401, 402])).all()]
+        s.query(JobStateHistory).filter(JobStateHistory.job_id.in_([401, 402])).delete(synchronize_session=False)
+        s.query(AllocationAudit).filter(
+            (AllocationAudit.job_id.in_([401, 402])) | 
+            (AllocationAudit.allocation_id.in_(alloc_ids))
+        ).delete(synchronize_session=False)
+        if alloc_ids:
+            s.query(AllocationItem).filter(AllocationItem.allocation_id.in_(alloc_ids)).delete(synchronize_session=False)
+        s.query(Allocation).filter(Allocation.job_id.in_([401, 402])).delete(synchronize_session=False)
+        s.query(Attempt).filter(Attempt.job_id.in_([401, 402])).delete(synchronize_session=False)
+        s.query(Job).filter(Job.job_id.in_([401, 402])).delete(synchronize_session=False)
+        cpu.allocated = 0
+        s.commit()
 
