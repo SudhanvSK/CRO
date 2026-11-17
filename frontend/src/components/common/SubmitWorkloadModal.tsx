@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { ProblemSummary, LabSessionItem } from '../../types';
-import { X, Send, Cpu, Server, HardDrive, Clock, Code, AlertTriangle } from 'lucide-react';
+import { X, Send, Cpu, Server, HardDrive, Clock, Code, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 
 interface SubmitWorkloadModalProps {
   onClose: () => void;
@@ -13,13 +13,16 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
   const [cpuMilli, setCpuMilli] = useState(1000);
   const [ramMib, setRamMib] = useState(512);
   const [vramMib, setVramMib] = useState(0);
-  const [timeLimitS, setTimeLimitS] = useState(5);
+  const [durationS, setDurationS] = useState(6);
+  const [timeLimitS, setTimeLimitS] = useState(10);
   const [selectedProblemId, setSelectedProblemId] = useState<number | null>(1);
   const [selectedLabSessionId, setSelectedLabSessionId] = useState<number | null>(1);
   const [sourceCode, setSourceCode] = useState(
     '#include <stdio.h>\n\nint main() {\n    int a, b;\n    if (scanf("%d %d", &a, &b) == 2) {\n        printf("%d\\n", a + b);\n    }\n    return 0;\n}'
   );
-  const [command, setCommand] = useState('python3 -c "import time; time.sleep(1); print(\'Execution complete\')"');
+  const [command, setCommand] = useState(
+    'python3 -c "import time, math; print(\'Starting compute workload...\'); t0 = time.time(); [math.sqrt(i) for i in range(2_000_000)]; time.sleep(6); print(f\'Completed in {time.time()-t0:.2f}s\')"'
+  );
 
   const [problems, setProblems] = useState<ProblemSummary[]>([]);
   const [labSessions, setLabSessions] = useState<LabSessionItem[]>([]);
@@ -31,6 +34,22 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
     api.listLabSessions().then(setLabSessions).catch(console.error);
   }, []);
 
+  // Update command and timeLimit when duration changes
+  const handleDurationChange = (secs: number) => {
+    setDurationS(secs);
+    const timeout = Math.max(secs + 4, 10);
+    setTimeLimitS(timeout);
+    if (workloadType === 'cpu_intensive') {
+      setCommand(
+        `python3 -c "import time, math; print('Starting compute workload...'); t0 = time.time(); [math.sqrt(i) for i in range(2_000_000)]; time.sleep(${secs}); print(f'Completed in {time.time()-t0:.2f}s')"`
+      );
+    } else if (workloadType === 'memory_intensive') {
+      setCommand(
+        `python3 -c "import time; print('Allocating memory buffer...'); data = bytearray(256 * 1024 * 1024); time.sleep(${secs}); print('Memory workload completed')"`
+      );
+    }
+  };
+
   const handleTypeChange = (type: string) => {
     setWorkloadType(type);
     if (type === 'code_eval') {
@@ -38,26 +57,39 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
       setRamMib(512);
       setVramMib(0);
       setTimeLimitS(5);
+      setDurationS(2);
     } else if (type === 'cpu_intensive') {
-      setCpuMilli(8000);
-      setRamMib(4096);
+      setCpuMilli(2000);
+      setRamMib(1024);
       setVramMib(0);
-      setTimeLimitS(30);
+      setDurationS(6);
+      setTimeLimitS(10);
+      setCommand(
+        'python3 -c "import time, math; print(\'Starting compute workload...\'); t0 = time.time(); [math.sqrt(i) for i in range(2_000_000)]; time.sleep(6); print(f\'Completed in {time.time()-t0:.2f}s\')"'
+      );
     } else if (type === 'memory_intensive') {
-      setCpuMilli(4000);
-      setRamMib(16384);
+      setCpuMilli(2000);
+      setRamMib(2048);
       setVramMib(0);
-      setTimeLimitS(30);
+      setDurationS(6);
+      setTimeLimitS(12);
+      setCommand(
+        'python3 -c "import time; print(\'Allocating memory buffer...\'); data = bytearray(256 * 1024 * 1024); time.sleep(6); print(\'Memory workload completed\')"'
+      );
     } else if (type === 'gpu_intensive') {
-      setCpuMilli(4000);
-      setRamMib(8192);
-      setVramMib(4096);
-      setTimeLimitS(60);
+      setCpuMilli(1000);
+      setRamMib(2048);
+      setVramMib(0);
+      setDurationS(6);
+      setTimeLimitS(15);
+      setCommand('python3 -c "import time; print(\'GPU workload check...\'); time.sleep(6); print(\'GPU task finished\')"');
     } else if (type === 'mixed') {
-      setCpuMilli(8000);
-      setRamMib(16384);
-      setVramMib(4096);
-      setTimeLimitS(60);
+      setCpuMilli(2000);
+      setRamMib(2048);
+      setVramMib(0);
+      setDurationS(6);
+      setTimeLimitS(15);
+      setCommand('python3 -c "import time; print(\'Mixed compute task...\'); time.sleep(6); print(\'Mixed task finished\')"');
     }
   };
 
@@ -94,14 +126,14 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="glass-card max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-white/15 shadow-2xl">
+      <div className="glass-card max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-white/15 dark:border-white/15 border-slate-300 shadow-2xl">
         {/* Header */}
-        <div className="p-5 border-b border-white/10 flex items-center justify-between bg-slate-900/60">
+        <div className="p-5 border-b border-white/10 dark:border-white/10 border-slate-200 flex items-center justify-between bg-slate-900/60 dark:bg-slate-900/60 bg-slate-100">
           <div>
-            <h2 className="font-bold text-slate-100 text-lg">Submit Workload</h2>
-            <p className="text-xs text-slate-400">Dispatch heterogeneous compute request to E2 Scheduler</p>
+            <h2 className="font-bold text-slate-100 dark:text-slate-100 text-slate-900 text-lg">Submit Computing Workload</h2>
+            <p className="text-xs text-slate-400 dark:text-slate-400 text-slate-600">Dispatch workload to E2 Scheduling Queue & E3 Resource Allocator</p>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10">
+          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white dark:hover:text-white hover:text-slate-900 hover:bg-white/10">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -109,7 +141,7 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5">
           {error && (
-            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 dark:text-rose-300 text-rose-700 text-xs flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 flex-shrink-0" />
               <span>{error}</span>
             </div>
@@ -117,38 +149,74 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
 
           {/* Workload Type Selector */}
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 dark:text-slate-300 text-slate-700 mb-2">
               Workload Category
             </label>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {[
-                { id: 'code_eval', label: 'Code Eval' },
-                { id: 'cpu_intensive', label: 'CPU Bound' },
-                { id: 'memory_intensive', label: 'RAM Bound' },
-                { id: 'gpu_intensive', label: 'GPU Bound' },
-                { id: 'mixed', label: 'Mixed' },
+                { id: 'code_eval', label: 'Code Eval', desc: 'Exam / Lab' },
+                { id: 'cpu_intensive', label: 'CPU Bound', desc: 'Compute' },
+                { id: 'memory_intensive', label: 'RAM Bound', desc: 'Analytics' },
+                { id: 'gpu_intensive', label: 'GPU Bound', desc: 'Deep Learning' },
+                { id: 'mixed', label: 'Mixed', desc: 'Heterogeneous' },
               ].map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => handleTypeChange(t.id)}
-                  className={`px-3 py-2 text-xs font-medium rounded-lg border transition-all text-center ${
+                  className={`p-2.5 text-xs font-medium rounded-xl border transition-all text-left flex flex-col justify-between ${
                     workloadType === t.id
-                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 shadow-sm'
-                      : 'bg-slate-900/40 text-slate-400 border-white/5 hover:bg-white/5'
+                      ? 'bg-sky-500/20 text-sky-300 dark:text-sky-300 text-sky-800 border-sky-500/50 shadow-md ring-1 ring-sky-500/30'
+                      : 'bg-slate-900/40 dark:bg-slate-900/40 bg-white text-slate-400 dark:text-slate-400 text-slate-600 border-white/10 dark:border-white/10 border-slate-200 hover:bg-white/10'
                   }`}
                 >
-                  {t.label}
+                  <span className="font-bold block">{t.label}</span>
+                  <span className="text-[10px] opacity-75">{t.desc}</span>
                 </button>
               ))}
             </div>
           </div>
 
+          {/* Context Notice for Code Eval vs Compute */}
+          {workloadType === 'code_eval' ? (
+            <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-300 dark:text-sky-300 text-sky-800 text-[11px] flex items-start gap-2">
+              <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <div>
+                <strong>Competitive Programming Sandbox:</strong> Runs against 2 official test cases with GCC/Python. Finishes in ~50ms per test case. To demonstrate <strong>extended resource holding</strong> on the live gauges, choose <strong>CPU Bound</strong> or <strong>RAM Bound</strong>!
+              </div>
+            </div>
+          ) : (
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 dark:text-emerald-300 text-emerald-800 text-[11px] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                <span>
+                  <strong>Simulated Workload Duration:</strong> Runs for <strong>{durationS} seconds</strong> so you can observe the CPU/RAM gauges and WebSocket telemetry.
+                </span>
+              </div>
+              <div className="flex items-center gap-1">
+                {[3, 6, 10, 15].map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => handleDurationChange(s)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
+                      durationS === s
+                        ? 'bg-emerald-500 text-white border-emerald-600 font-bold'
+                        : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    {s}s
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Problem & Session Selector for Code Eval */}
           {workloadType === 'code_eval' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Problem</label>
+                <label className="block text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 mb-1.5">Problem</label>
                 <select
                   value={selectedProblemId || ''}
                   onChange={(e) => setSelectedProblemId(Number(e.target.value))}
@@ -162,7 +230,7 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Lab Session (Priority Need Class)</label>
+                <label className="block text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 mb-1.5">Lab Session (Need Class)</label>
                 <select
                   value={selectedLabSessionId || ''}
                   onChange={(e) => setSelectedLabSessionId(e.target.value ? Number(e.target.value) : null)}
@@ -179,73 +247,140 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
             </div>
           )}
 
-          {/* Resources Sliders */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-slate-900/40 border border-white/5">
-            <div>
-              <label className="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5 mb-1">
-                <Cpu className="w-3.5 h-3.5 text-cyan-400" /> CPU (milli)
+          {/* Resource Selection Cards (Intuitive and Well-Formatted) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 dark:text-slate-300 text-slate-700">
+                Resource Allocations Requested
               </label>
-              <input
-                type="number"
-                min="100"
-                max="28800"
-                step="100"
-                value={cpuMilli}
-                onChange={(e) => setCpuMilli(Number(e.target.value))}
-                className="glass-input w-full text-xs font-mono"
-              />
+              <span className="text-[11px] font-mono text-slate-400 dark:text-slate-400 text-slate-500">
+                10% Host Reserve Protected
+              </span>
             </div>
-            <div>
-              <label className="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5 mb-1">
-                <Server className="w-3.5 h-3.5 text-purple-400" /> RAM (MiB)
-              </label>
-              <input
-                type="number"
-                min="64"
-                max="117964"
-                step="128"
-                value={ramMib}
-                onChange={(e) => setRamMib(Number(e.target.value))}
-                className="glass-input w-full text-xs font-mono"
-              />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* CPU Selection */}
+              <div className="p-3.5 rounded-xl bg-slate-900/50 dark:bg-slate-900/50 bg-slate-50 border border-white/10 dark:border-white/10 border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-200 dark:text-slate-200 text-slate-800 flex items-center gap-1.5">
+                    <Cpu className="w-4 h-4 text-cyan-400" /> CPU Allocation
+                  </span>
+                  <span className="text-xs font-mono font-bold text-cyan-400">
+                    {(cpuMilli / 1000).toFixed(1)} Cores ({cpuMilli} mCPU)
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { m: 1000, label: '1 Core' },
+                    { m: 2000, label: '2 Cores' },
+                    { m: 4000, label: '4 Cores' },
+                    { m: 8000, label: '8 Cores' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.m}
+                      type="button"
+                      onClick={() => setCpuMilli(preset.m)}
+                      className={`flex-1 py-1 rounded text-[11px] font-mono border transition-all ${
+                        cpuMilli === preset.m
+                          ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 font-bold'
+                          : 'bg-white/5 text-slate-400 border-white/5 hover:bg-white/10'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* RAM Selection */}
+              <div className="p-3.5 rounded-xl bg-slate-900/50 dark:bg-slate-900/50 bg-slate-50 border border-white/10 dark:border-white/10 border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-200 dark:text-slate-200 text-slate-800 flex items-center gap-1.5">
+                    <Server className="w-4 h-4 text-purple-400" /> RAM Memory
+                  </span>
+                  <span className="text-xs font-mono font-bold text-purple-400">
+                    {ramMib >= 1024 ? `${(ramMib / 1024).toFixed(1)} GB` : `${ramMib} MiB`} ({ramMib} MiB)
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { m: 512, label: '512 MB' },
+                    { m: 1024, label: '1 GB' },
+                    { m: 2048, label: '2 GB' },
+                    { m: 4096, label: '4 GB' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.m}
+                      type="button"
+                      onClick={() => setRamMib(preset.m)}
+                      className={`flex-1 py-1 rounded text-[11px] font-mono border transition-all ${
+                        ramMib === preset.m
+                          ? 'bg-purple-500/20 text-purple-300 border-purple-500/40 font-bold'
+                          : 'bg-white/5 text-slate-400 border-white/5 hover:bg-white/10'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-            <div>
-              <label className="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5 mb-1">
-                <HardDrive className="w-3.5 h-3.5 text-amber-400" /> VRAM (MiB)
-              </label>
-              <input
-                type="number"
-                min="0"
-                max="14745"
-                step="512"
-                value={vramMib}
-                onChange={(e) => setVramMib(Number(e.target.value))}
-                className="glass-input w-full text-xs font-mono"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5 mb-1">
-                <Clock className="w-3.5 h-3.5 text-emerald-400" /> Time (s)
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="300"
-                value={timeLimitS}
-                onChange={(e) => setTimeLimitS(Number(e.target.value))}
-                className="glass-input w-full text-xs font-mono"
-              />
+
+            {/* GPU & Timeout Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* GPU VRAM Selection */}
+              <div className="p-3.5 rounded-xl bg-slate-900/50 dark:bg-slate-900/50 bg-slate-50 border border-white/10 dark:border-white/10 border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-200 dark:text-slate-200 text-slate-800 flex items-center gap-1.5">
+                    <HardDrive className="w-4 h-4 text-amber-400" /> Discrete GPU VRAM
+                  </span>
+                  <span className="text-xs font-mono text-slate-400">
+                    {vramMib > 0 ? `${vramMib} MiB` : '0 MiB (Host: 0 GPUs)'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400 dark:text-slate-400 text-slate-500 font-mono">
+                  {vramMib === 0 ? '✓ Safe Mode: No discrete NVIDIA GPU requested' : `Requesting ${vramMib} MiB VRAM`}
+                </div>
+              </div>
+
+              {/* Timeout Limit */}
+              <div className="p-3.5 rounded-xl bg-slate-900/50 dark:bg-slate-900/50 bg-slate-50 border border-white/10 dark:border-white/10 border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-200 dark:text-slate-200 text-slate-800 flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-emerald-400" /> Max Timeout Limit
+                  </span>
+                  <span className="text-xs font-mono font-bold text-emerald-400">
+                    {timeLimitS} seconds
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {[5, 10, 15, 30].map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setTimeLimitS(t)}
+                      className={`flex-1 py-1 rounded text-[11px] font-mono border transition-all ${
+                        timeLimitS === t
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-bold'
+                          : 'bg-white/5 text-slate-400 border-white/5 hover:bg-white/10'
+                      }`}
+                    >
+                      {t}s
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
 
           {/* Payload: Source Code or Command */}
           {workloadType === 'code_eval' ? (
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+              <label className="block text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 mb-1.5 flex items-center gap-1.5">
                 <Code className="w-4 h-4 text-sky-400" /> Solution Source Code (C / Python)
               </label>
               <textarea
-                rows={6}
+                rows={5}
                 value={sourceCode}
                 onChange={(e) => setSourceCode(e.target.value)}
                 className="glass-input w-full font-mono text-xs leading-relaxed"
@@ -254,11 +389,11 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
             </div>
           ) : (
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
-                <Code className="w-4 h-4 text-sky-400" /> Command / Payload Script
+              <label className="block text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 mb-1.5 flex items-center gap-1.5">
+                <Code className="w-4 h-4 text-sky-400" /> Command Payload Script
               </label>
               <textarea
-                rows={4}
+                rows={3}
                 value={command}
                 onChange={(e) => setCommand(e.target.value)}
                 className="glass-input w-full font-mono text-xs"
@@ -268,21 +403,21 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
           )}
 
           {/* Buttons */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-white/10">
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-white/10 dark:border-white/10 border-slate-200">
             <button
               type="button"
               onClick={onClose}
-              className="tactile-btn tactile-btn-secondary px-4 py-2 text-xs rounded-lg"
+              className="tactile-btn tactile-btn-secondary px-4 py-2 text-xs rounded-xl"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="tactile-btn tactile-btn-primary px-5 py-2 text-xs rounded-lg flex items-center gap-2"
+              className="tactile-btn tactile-btn-primary px-5 py-2 text-xs rounded-xl flex items-center gap-2"
             >
               <Send className="w-3.5 h-3.5" />
-              {submitting ? 'Submitting...' : 'Dispatch Job'}
+              {submitting ? 'Dispatching...' : 'Dispatch Workload to Cluster'}
             </button>
           </div>
         </form>

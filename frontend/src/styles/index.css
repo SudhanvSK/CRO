@@ -191,3 +191,173 @@ html.light ::-webkit-scrollbar-thumb {
 html.light ::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 116, 139, 0.8);
 }
+
+/* ======================================================== */
+/* High-Contrast Light Mode Enhancements */
+/* ======================================================== */
+html.light {
+  color: #0F172A;
+}
+
+html.light body {
+  color: #0F172A;
+}
+
+html.light h1,
+html.light h2,
+html.light h3,
+html.light h4,
+html.light h5 {
+  color: #0F172A !important;
+}
+
+/* Force high-contrast text for all slate text classes in light mode */
+html.light .text-slate-100,
+html.light .text-slate-200,
+html.light .text-white {
+  color: #0F172A !important;
+}
+
+html.light .text-slate-300 {
+  color: #1E293B !important;
+}
+
+html.light .text-slate-400 {
+  color: #334155 !important;
+}
+
+html.light .text-slate-500 {
+  color: #475569 !important;
+}
+
+/* Primary and Danger buttons must keep crisp white text */
+html.light .tactile-btn-primary,
+html.light .tactile-btn-primary *,
+html.light .tactile-btn-danger,
+html.light .tactile-btn-danger * {
+  color: #FFFFFF !important;
+}
+
+/* High contrast glass cards in light mode */
+html.light .glass-card {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(203, 213, 225, 0.9);
+  color: #0F172A;
+  box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+}
+
+html.light .glass-card h1,
+html.light .glass-card h2,
+html.light .glass-card h3,
+html.light .glass-card h4 {
+  color: #0F172A !important;
+}
+
+/* High contrast table styling in light mode */
+html.light table thead tr th {
+  color: #334155 !important;
+  font-weight: 700 !important;
+}
+
+html.light table tbody tr td {
+  color: #0F172A !important;
+}
+
+html.light table tbody tr:hover {
+  background-color: rgba(241, 245, 249, 0.9) !important;
+}
+
+/* High contrast light mode borders */
+html.light .border-white\/5,
+html.light .border-white\/10,
+html.light .border-white\/15,
+html.light .border-white\/20 {
+  border-color: rgba(203, 213, 225, 0.9) !important;
+}
+
+html.light .divide-white\/5 > :not([hidden]) ~ :not([hidden]),
+html.light .divide-white\/10 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(203, 213, 225, 0.9) !important;
+}
+
+/* Backgrounds in light mode */
+html.light .bg-white\/5 {
+  background-color: rgba(241, 245, 249, 0.9) !important;
+}
+
+html.light .bg-white\/10 {
+  background-color: rgba(226, 232, 240, 0.9) !important;
+}
+
+html.light .bg-slate-900\/40,
+html.light .bg-slate-900\/50,
+html.light .bg-slate-900\/60,
+html.light .bg-slate-900\/70,
+html.light .bg-slate-900\/80,
+html.light .bg-slate-900 {
+  background-color: rgba(248, 250, 252, 0.96) !important;
+  color: #0F172A !important;
+}
+
+html.light .bg-slate-950,
+html.light .bg-slate-950\/40,
+html.light .bg-slate-950\/60 {
+  background-color: #F1F5F9 !important;
+  color: #0F172A !important;
+}
+
+/* Vibrant badges in light mode with dark legible text */
+html.light .text-emerald-300,
+html.light .text-emerald-400 {
+  color: #047857 !important;
+}
+html.light .bg-emerald-500\/10,
+html.light .bg-emerald-500\/20 {
+  background-color: rgba(209, 250, 229, 0.9) !important;
+  border-color: rgba(110, 231, 183, 0.9) !important;
+}
+
+html.light .text-sky-300,
+html.light .text-sky-400,
+html.light .text-cyan-300,
+html.light .text-cyan-400 {
+  color: #0369A1 !important;
+}
+html.light .bg-sky-500\/10,
+html.light .bg-sky-500\/20,
+html.light .bg-cyan-500\/10,
+html.light .bg-cyan-500\/20 {
+  background-color: rgba(224, 242, 254, 0.9) !important;
+  border-color: rgba(125, 211, 252, 0.9) !important;
+}
+
+html.light .text-amber-300,
+html.light .text-amber-400 {
+  color: #B45309 !important;
+}
+html.light .bg-amber-500\/10,
+html.light .bg-amber-500\/20 {
+  background-color: rgba(254, 243, 199, 0.9) !important;
+  border-color: rgba(252, 211, 77, 0.9) !important;
+}
+
+html.light .text-rose-300,
+html.light .text-rose-400 {
+  color: #BE123C !important;
+}
+html.light .bg-rose-500\/10,
+html.light .bg-rose-500\/20 {
+  background-color: rgba(255, 228, 230, 0.9) !important;
+  border-color: rgba(253, 164, 175, 0.9) !important;
+}
+
+html.light .text-purple-300,
+html.light .text-purple-400 {
+  color: #6D28D9 !important;
+}
+html.light .bg-purple-500\/10,
+html.light .bg-purple-500\/20 {
+  background-color: rgba(243, 232, 255, 0.9) !important;
+  border-color: rgba(216, 180, 254, 0.9) !important;
+}
+

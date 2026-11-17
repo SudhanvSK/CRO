@@ -11,9 +11,9 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from app.core.config import settings
 from app.models.base import Base
 from app.models.resources import Resource
-from app.models.jobs import WorkloadType, LabSession
-from app.models.users import User
-from app.models.execution import Problem, TestCase
+from app.models.jobs import WorkloadType, LabSession, Job
+from app.models.users import User, JobStateHistory
+from app.models.execution import Problem, TestCase, Attempt, TestResult
 
 # Determine connection URL based on test/dev environment
 if os.getenv("TESTING") == "1" or settings.USE_SQLITE_FALLBACK_FOR_TESTS:
@@ -183,33 +183,47 @@ def init_db(engine=sync_engine):
 
         # 3. Initialize Default Users (E4)
         from app.engines.e4_monitoring.auth_service import AuthService
-        user_count = session.query(User).count()
-        if user_count == 0:
-            default_users = [
-                User(
-                    user_id="admin",
-                    role="admin",
-                    full_name="System Administrator",
-                    email="admin@kletech.ac.in",
-                    password_hash=AuthService.hash_password("AdminPassword123"),
-                ),
-                User(
-                    user_id="faculty1",
-                    role="faculty",
-                    full_name="Prof. Rajesh Sharma",
-                    email="faculty@kletech.ac.in",
-                    password_hash=AuthService.hash_password("FacultyPassword123"),
-                ),
-                User(
-                    user_id="01FE24BCS114",
-                    role="student",
-                    full_name="Sudhanv Kulkarni",
-                    email="sudhanv@kletech.ac.in",
-                    password_hash=AuthService.hash_password("StudentPassword123"),
-                ),
-            ]
-            session.add_all(default_users)
-            session.flush()
+        default_users = [
+            User(
+                user_id="admin",
+                role="admin",
+                full_name="System Administrator",
+                email="admin@kletech.ac.in",
+                password_hash=AuthService.hash_password("AdminPassword123"),
+            ),
+            User(
+                user_id="faculty1",
+                role="faculty",
+                full_name="Prof. Rajesh Sharma",
+                email="faculty@kletech.ac.in",
+                password_hash=AuthService.hash_password("FacultyPassword123"),
+            ),
+            User(
+                user_id="01FE24BCS114",
+                role="student",
+                full_name="Sudhanv Kulkarni (Student A)",
+                email="sudhanv@kletech.ac.in",
+                password_hash=AuthService.hash_password("StudentPassword123"),
+            ),
+            User(
+                user_id="01FE24BCS034",
+                role="student",
+                full_name="Student B",
+                email="studentB@kletech.ac.in",
+                password_hash=AuthService.hash_password("StudentPassword123"),
+            ),
+            User(
+                user_id="01FE24BCS005",
+                role="student",
+                full_name="Sagar Narasannavar (Student C)",
+                email="sagar@kletech.ac.in",
+                password_hash=AuthService.hash_password("StudentPassword123"),
+            ),
+        ]
+        for du in default_users:
+            if not session.query(User).filter(User.user_id == du.user_id).first():
+                session.add(du)
+        session.commit()
 
         # 4. Initialize Default Lab Session (E2)
         lab_count = session.query(LabSession).count()
@@ -258,5 +272,107 @@ def init_db(engine=sync_engine):
                 is_sample=False
             )
             session.add_all([tc1, tc2])
+
+        # 6. Ensure Demonstration Workloads for Student B & Student C
+        from datetime import datetime as dt, timezone, timedelta
+        now = dt.now(timezone.utc)
+        
+        # Student B sample job (Compute intensive)
+        job_b = session.query(Job).filter(Job.user_id == "01FE24BCS034").first()
+        if not job_b:
+            jb = Job(
+                user_id="01FE24BCS034",
+                type_code="cpu_intensive",
+                cpu_milli=2000,
+                ram_mib=1024,
+                vram_mib=0,
+                time_limit_s=10,
+                payload_path="storage/submissions/01FE24BCS034/demo_compute.py",
+                need_class=3,
+                state="completed",
+                client_ip="192.168.29.52",
+                submitted_at=now - timedelta(minutes=15),
+                updated_at=now - timedelta(minutes=14)
+            )
+            session.add(jb)
+            session.flush()
+            att_b = Attempt(
+                job_id=jb.job_id,
+                attempt_no=1,
+                sandbox_name="sandbox_b_demo",
+                started_at=now - timedelta(minutes=15),
+                ended_at=now - timedelta(minutes=14, seconds=50),
+                end_reason="completed",
+                verdict="Completed (Exit 0)"
+            )
+            session.add(att_b)
+            session.add(JobStateHistory(
+                job_id=jb.job_id,
+                from_state="START",
+                to_state="queued",
+                actor="system:e2",
+                reason="Workload submitted by Student B",
+                at=now - timedelta(minutes=15)
+            ))
+            session.add(JobStateHistory(
+                job_id=jb.job_id,
+                from_state="queued",
+                to_state="completed",
+                actor="system:e1",
+                reason="Compute task completed cleanly",
+                at=now - timedelta(minutes=14)
+            ))
+
+        # Student C sample job (Code evaluation)
+        job_c = session.query(Job).filter(Job.user_id == "01FE24BCS005").first()
+        if not job_c:
+            jc = Job(
+                user_id="01FE24BCS005",
+                type_code="code_eval",
+                problem_id=1,
+                cpu_milli=1000,
+                ram_mib=512,
+                vram_mib=0,
+                time_limit_s=5,
+                payload_path="storage/submissions/01FE24BCS005/demo_code.c",
+                need_class=2,
+                state="completed",
+                client_ip="192.168.29.53",
+                submitted_at=now - timedelta(minutes=30),
+                updated_at=now - timedelta(minutes=29)
+            )
+            session.add(jc)
+            session.flush()
+            att_c = Attempt(
+                job_id=jc.job_id,
+                attempt_no=1,
+                sandbox_name="sandbox_c_demo",
+                started_at=now - timedelta(minutes=30),
+                ended_at=now - timedelta(minutes=29, seconds=58),
+                end_reason="completed",
+                verdict="Accepted"
+            )
+            session.add(att_c)
+            session.flush()
+            session.add_all([
+                TestResult(attempt_id=att_c.attempt_id, case_no=1, verdict="Accepted", time_ms=14, memory_kib=1850),
+                TestResult(attempt_id=att_c.attempt_id, case_no=2, verdict="Accepted", time_ms=18, memory_kib=1890)
+            ])
+            session.add(JobStateHistory(
+                job_id=jc.job_id,
+                from_state="START",
+                to_state="queued",
+                actor="system:e2",
+                reason="Exam submission for Problem #1",
+                at=now - timedelta(minutes=30)
+            ))
+            session.add(JobStateHistory(
+                job_id=jc.job_id,
+                from_state="queued",
+                to_state="completed",
+                actor="system:e1",
+                reason="All test cases passed (2/2)",
+                at=now - timedelta(minutes=29)
+            ))
 
         session.commit()
