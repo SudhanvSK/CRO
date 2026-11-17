@@ -171,3 +171,136 @@ def create_problem(
         memory_limit_mib=problem.memory_limit_mib,
         created_at=problem.created_at
     )
+
+class FullTestCaseDetail(BaseModel):
+    case_no: int
+    is_sample: bool
+    input_text: str
+    expected_output: str
+
+@router.get("/{problem_id}/test_cases", response_model=List[FullTestCaseDetail])
+def list_problem_test_cases(
+    problem_id: int,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(require_role(["faculty", "admin"]))
+):
+    """Retrieves all test cases (both sample and hidden) for a problem (Faculty / Admin only)"""
+    p = db.query(Problem).filter(Problem.problem_id == problem_id).first()
+    if not p:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Problem {problem_id} not found")
+
+    tcs = db.query(TestCase).filter(TestCase.problem_id == problem_id).order_by(TestCase.case_no.asc()).all()
+    results = []
+    for tc in tcs:
+        in_content = ""
+        out_content = ""
+        try:
+            if os.path.exists(tc.input_path):
+                with open(tc.input_path, "r", encoding="utf-8") as f:
+                    in_content = f.read()
+            if os.path.exists(tc.expected_path):
+                with open(tc.expected_path, "r", encoding="utf-8") as f:
+                    out_content = f.read()
+        except Exception:
+            pass
+
+        results.append(
+            FullTestCaseDetail(
+                case_no=tc.case_no,
+                is_sample=tc.is_sample,
+                input_text=in_content,
+                expected_output=out_content
+            )
+        )
+    return results
+
+@router.post("/{problem_id}/test_cases", status_code=status.HTTP_201_CREATED)
+def add_test_case(
+    problem_id: int,
+    req: TestCaseInput,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(require_role(["faculty", "admin"]))
+):
+    """Adds a new test case to an existing problem"""
+    p = db.query(Problem).filter(Problem.problem_id == problem_id).first()
+    if not p:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Problem {problem_id} not found")
+
+    # Check case_no uniqueness for this problem
+    existing_tc = db.query(TestCase).filter(TestCase.problem_id == problem_id, TestCase.case_no == req.case_no).first()
+    if existing_tc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Test case #{req.case_no} already exists for Problem {problem_id}")
+
+    base_dir = settings.STORAGE_BASE_DIR / "problems" / str(problem_id)
+    base_dir.mkdir(parents=True, exist_ok=True)
+
+    in_path = base_dir / f"case{req.case_no}_in.txt"
+    out_path = base_dir / f"case{req.case_no}_out.txt"
+    with open(in_path, "w", encoding="utf-8") as f:
+        f.write(req.input_text)
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(req.expected_output)
+
+    tc = TestCase(
+        problem_id=problem_id,
+        case_no=req.case_no,
+        input_path=str(in_path.resolve()),
+        expected_path=str(out_path.resolve()),
+        is_sample=req.is_sample
+    )
+    db.add(tc)
+    db.commit()
+
+    return {"message": f"Test case #{req.case_no} added to Problem {problem_id}", "case_no": req.case_no}
+
+@router.delete("/{problem_id}/test_cases/{case_no}")
+def delete_test_case(
+    problem_id: int,
+    case_no: int,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(require_role(["faculty", "admin"]))
+):
+    """Deletes a test case from a problem"""
+    tc = db.query(TestCase).filter(TestCase.problem_id == problem_id, TestCase.case_no == case_no).first()
+    if not tc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Test case #{case_no} not found for Problem {problem_id}")
+
+    try:
+        if os.path.exists(tc.input_path):
+            os.remove(tc.input_path)
+        if os.path.exists(tc.expected_path):
+            os.remove(tc.expected_path)
+    except Exception:
+        pass
+
+    db.delete(tc)
+    db.commit()
+    return {"message": f"Test case #{case_no} removed from Problem {problem_id}"}
+
+@router.delete("/{problem_id}")
+def delete_problem(
+    problem_id: int,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(require_role(["faculty", "admin"]))
+):
+    """Deletes a problem and its test cases (Faculty / Admin only)"""
+    p = db.query(Problem).filter(Problem.problem_id == problem_id).first()
+    if not p:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Problem {problem_id} not found")
+
+    # Delete test cases
+    tcs = db.query(TestCase).filter(TestCase.problem_id == problem_id).all()
+    for tc in tcs:
+        try:
+            if os.path.exists(tc.input_path):
+                os.remove(tc.input_path)
+            if os.path.exists(tc.expected_path):
+                os.remove(tc.expected_path)
+        except Exception:
+            pass
+        db.delete(tc)
+
+    db.delete(p)
+    db.commit()
+
+    return {"message": f"Problem #{problem_id} ({p.title}) and its test cases were deleted", "deleted": True}

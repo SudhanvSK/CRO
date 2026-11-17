@@ -375,4 +375,20 @@ def init_db(engine=sync_engine):
                 at=now - timedelta(minutes=29)
             ))
 
+        # 7. Clean orphaned queued jobs on startup (prevents phantom stuck queued jobs)
+        stuck_queued = session.query(Job).filter(
+            Job.state == "queued",
+            Job.submitted_at < (now - timedelta(minutes=5))
+        ).all()
+        for sj in stuck_queued:
+            sj.state = "cancelled"
+            session.add(JobStateHistory(
+                job_id=sj.job_id,
+                from_state="queued",
+                to_state="cancelled",
+                actor="system:startup_guard",
+                reason="Cleaned stale queued job from previous session",
+                at=now
+            ))
+
         session.commit()

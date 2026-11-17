@@ -23,6 +23,7 @@ from app.core.orchestrator import system_orchestrator
 from app.models.jobs import Job
 from app.models.users import JobStateHistory
 from app.models.execution import Attempt, TestResult
+from app.models.resources import Allocation, AllocationItem, AllocationAudit
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"])
 
@@ -334,3 +335,60 @@ def cancel_job(
         return {"job_id": job_id, "status": "cancelled", "message": "Active job stopped and resources released"}
 
     return {"job_id": job_id, "status": "cancelling", "message": "Cancellation request initiated"}
+
+@router.delete("/{job_id}")
+def delete_job(
+    job_id: int,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(get_current_user)
+):
+    """Deletes a job and its associated logs/attempts from history"""
+    job = db.query(Job).filter(Job.job_id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
+
+    is_student = (current_user.role == UserRole.STUDENT or str(current_user.role) == "student")
+    if is_student and job.user_id != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    if job.state in [JobState.ADMITTED.value, JobState.ALLOCATED.value, JobState.RUNNING.value]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete an active running job. Please cancel it first."
+        )
+
+    # If queued, remove from E2 memory queue
+    if job.state == JobState.QUEUED.value:
+        try:
+            system_orchestrator.e2.cancel_queued_job(db, job_id, actor=f"user:{current_user.user_id}")
+        except Exception:
+            pass
+
+    # Clean FK-dependent records
+    alloc_ids = [a.allocation_id for a in db.query(Allocation).filter(Allocation.job_id == job_id).all()]
+    db.query(JobStateHistory).filter(JobStateHistory.job_id == job_id).delete(synchronize_session=False)
+    db.query(AllocationAudit).filter(
+        (AllocationAudit.job_id == job_id) | 
+        (AllocationAudit.allocation_id.in_(alloc_ids))
+    ).delete(synchronize_session=False)
+    if alloc_ids:
+        db.query(AllocationItem).filter(AllocationItem.allocation_id.in_(alloc_ids)).delete(synchronize_session=False)
+    db.query(Allocation).filter(Allocation.job_id == job_id).delete(synchronize_session=False)
+
+    attempts = db.query(Attempt).filter(Attempt.job_id == job_id).all()
+    att_ids = [att.attempt_id for att in attempts]
+    if att_ids:
+        db.query(TestResult).filter(TestResult.attempt_id.in_(att_ids)).delete(synchronize_session=False)
+    db.query(Attempt).filter(Attempt.job_id == job_id).delete(synchronize_session=False)
+
+    # Delete payload file if exists
+    if job.payload_path and os.path.exists(job.payload_path):
+        try:
+            os.remove(job.payload_path)
+        except Exception:
+            pass
+
+    db.delete(job)
+    db.commit()
+
+    return {"job_id": job_id, "deleted": True, "message": f"Job #{job_id} deleted successfully"}

@@ -131,6 +131,12 @@ class ApiService {
     });
   }
 
+  async deleteJob(jobId: number): Promise<{ job_id: number; deleted: boolean; message: string }> {
+    return this.request(`/jobs/${jobId}`, {
+      method: 'DELETE',
+    });
+  }
+
   // --- Resources ---
   async getResources(): Promise<{ resources: ResourcePool[] }> {
     return this.request<{ resources: ResourcePool[] }>('/resources');
@@ -190,6 +196,78 @@ class ApiService {
     return this.request('/problems', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async deleteProblem(problemId: number): Promise<{ deleted: boolean; message: string }> {
+    return this.request(`/problems/${problemId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async listProblemTestCases(problemId: number): Promise<Array<{
+    case_no: number;
+    is_sample: boolean;
+    input_text: string;
+    expected_output: string;
+  }>> {
+    return this.request(`/problems/${problemId}/test_cases`);
+  }
+
+  async addProblemTestCase(problemId: number, data: {
+    case_no: number;
+    input_text: string;
+    expected_output: string;
+    is_sample: boolean;
+  }): Promise<any> {
+    return this.request(`/problems/${problemId}/test_cases`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteProblemTestCase(problemId: number, caseNo: number): Promise<any> {
+    return this.request(`/problems/${problemId}/test_cases/${caseNo}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // --- Users & Roster ---
+  async listUsers(role?: string): Promise<Array<{
+    user_id: string;
+    role: string;
+    full_name: string;
+    email: string;
+    created_at: string;
+    job_count: number;
+  }>> {
+    const qs = role ? `?role=${role}` : '';
+    return this.request(`/users${qs}`);
+  }
+
+  async createUser(data: {
+    user_id: string;
+    role: string;
+    full_name: string;
+    email: string;
+    password: string;
+  }): Promise<{
+    user_id: string;
+    role: string;
+    full_name: string;
+    email: string;
+    created_at: string;
+    job_count: number;
+  }> {
+    return this.request('/users', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteUser(userId: string): Promise<{ deleted: boolean; user_id: string; message: string }> {
+    return this.request(`/users/${userId}`, {
+      method: 'DELETE',
     });
   }
 

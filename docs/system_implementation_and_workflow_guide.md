@@ -610,9 +610,9 @@ uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
 ##### Terminal 3: Vite Frontend Dashboard
 ```powershell
 cd frontend
-npm run dev -- --host 0.0.0.0 --port 5173
+npm run dev
 ```
-*Open `http://localhost:5173` on one side of your screen. Keep this window visible throughout the demo.*
+*Note: Vite is configured with `host: true` and will bind to `0.0.0.0:3000`, printing both Local (`http://localhost:3000`) and Network (`http://<SERVER_LAN_IP>:3000`). Keep this dashboard visible throughout the demo.*
 
 ##### Terminal 4: Client A Simulator (Student 1 / Code Evaluation)
 In a new VS Code terminal:
@@ -647,7 +647,155 @@ python scripts/client_simulator.py --server http://127.0.0.1:8000 --client-id "C
 
 ---
 
-### Part 3: Running the Real PostgreSQL Concurrency Test
+### Part 3: Step-by-Step Live Demonstration Playbook
+
+#### Demonstration Mode 1: Multiple Laptops on the Same Network (LAN / Wi-Fi)
+
+This mode demonstrates true distributed multi-device orchestration across actual physical laptops.
+
+```
+       +--------------------------------------------------------------+
+       |           LOCAL AREA NETWORK (Wi-Fi: e.g. 192.168.29.x)      |
+       +------------------------------+-------------------------------+
+                                      |
+       +------------------------------+-------------------------------+
+       | HOST LAPTOP (Server)                                         |
+       | - Discovered LAN IP: 192.168.29.184                          |
+       | - PostgreSQL 18 on port 5432                                 |
+       | - Backend Server on port 8000 (0.0.0.0)                      |
+       | - Frontend UI Server on port 3000 (0.0.0.0)                  |
+       +--------------+-------------------------------+---------------+
+                      |                               |
+       +--------------v---------------+ +-------------v---------------+
+       | CLIENT LAPTOP 1 (Student A)  | | CLIENT LAPTOP 2 (Student B) |
+       | Browser:                     | | Browser:                    |
+       | http://192.168.29.184:3000   | | http://192.168.29.184:3000  |
+       | (Zero software install!)     | | (Zero software install!)    |
+       | Logs in as 01FE24BCS114      | | Logs in as 01FE24BCS034     |
+       +------------------------------+ +-----------------------------+
+```
+
+##### Step 1.1: Prepare Host Laptop (Server)
+1. Find your Server LAN IP (e.g., `192.168.29.184` via `ipconfig` or running `python -c "from app.core.hardware.hardware_detector import get_hardware_info; print(get_hardware_info().lan_ip)"`).
+2. Start PostgreSQL 18 service (default port 5432).
+3. Start the Orchestrator Backend:
+   ```powershell
+   uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
+   ```
+4. Start the Frontend Dev Server:
+   ```powershell
+   cd frontend
+   npm run dev
+   ```
+   *(Vite output will state: `Network: http://192.168.29.184:3000/`)*
+5. **Firewall Note:** Ensure Windows Defender Firewall allows incoming connections on port `8000` and port `3000` on Private/Home networks.
+
+##### Step 1.2: Client Laptop Submission via Web UI (Recommended — Zero Installation)
+1. On any other laptop connected to the same Wi-Fi, open Google Chrome, Edge, or Safari.
+2. Enter the URL:
+   ```
+   http://192.168.29.184:3000
+   ```
+3. Login using student credentials:
+   - **Username:** `01FE24BCS114`
+   - **Password:** `StudentPassword123`
+4. Click **"Submit Workload"** in the top right:
+   - Select **Category:** `Code Evaluation`
+   - Select **CPU:** `1 Core (1,000 m)`
+   - Select **RAM:** `512 MB (512 MiB)`
+   - Select **Active Duration:** `6s (Evaluation Execution)`
+   - Click **"Submit Workload to Orchestrator"**.
+5. **Observe Real-Time Popup:**
+   - The Job Detail Modal opens instantly.
+   - Watch the animated 5-stage pipeline transition dynamically:
+     $$\text{QUEUED} \longrightarrow \text{ADMITTED} \longrightarrow \text{ALLOCATED} \longrightarrow \text{RUNNING} \longrightarrow \text{COMPLETED}$$
+   - The modal shows live logs, execution metrics, and verdict (`Accepted (AC)`).
+6. **Observe on Host Laptop Screen:**
+   - Look at the Host Laptop's screen on the **Live Monitor** or **Admin Dashboard**.
+   - The job appears at the top of the table.
+   - The table shows the **exact Client IP** of the student laptop (e.g. `192.168.29.201`)!
+
+##### Step 1.3: Client Laptop Submission via Python CLI Simulator (Optional)
+If the student laptop has Python installed:
+```powershell
+python scripts/client_simulator.py --server http://192.168.29.184:8000 --client-id "Laptop-2" --user 01FE24BCS034 --password StudentPassword123 --auto-submit --cpu 1500 --ram 1024 --type code_eval
+```
+
+---
+
+#### Demonstration Mode 2: Multi-Terminal Simulation on Single Laptop
+
+If presenting alone or without secondary laptops, open 4 to 6 terminal panes side-by-side inside VS Code or Windows Terminal:
+
+##### Step 2.1: Terminal Windows Layout
+- **Terminal 1 (Backend Host):**
+  ```powershell
+  uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
+  ```
+- **Terminal 2 (Frontend UI):**
+  ```powershell
+  cd frontend
+  npm run dev
+  ```
+- **Terminal 3 (Student A Simulator - 01FE24BCS114):**
+  ```powershell
+  python scripts/client_simulator.py --server http://127.0.0.1:8000 --client-id "Client-A" --user 01FE24BCS114 --password StudentPassword123 --auto-submit --cpu 1000 --ram 512 --type code_eval
+  ```
+- **Terminal 4 (Student B Simulator - 01FE24BCS034):**
+  ```powershell
+  python scripts/client_simulator.py --server http://127.0.0.1:8000 --client-id "Client-B" --user 01FE24BCS034 --password StudentPassword123 --auto-submit --cpu 2000 --ram 1024 --type cpu_intensive
+  ```
+- **Terminal 5 (Student C Simulator - Heavy Contention Batch):**
+  ```powershell
+  python scripts/client_simulator.py --server http://127.0.0.1:8000 --client-id "Client-C" --user 01FE24BCS005 --password StudentPassword123 --auto-submit --cpu 8000 --ram 4096 --type memory_intensive
+  ```
+
+##### Step 2.2: Side-by-Side Browser View
+Open two browser windows side by side:
+- **Left Window:** Logged in as `admin` (`AdminPassword123`) on `http://localhost:3000/monitoring`
+  - Watch the real-time capacity gauges (CPU %, RAM MB) rise and fall synchronously with terminal executions.
+  - Watch the WebSocket live event ticker scroll at the bottom.
+- **Right Window:** Logged in as `01FE24BCS114` (`StudentPassword123`) on `http://localhost:3000/student`
+  - Click "Submit Workload", select preset, submit.
+  - Inspect the real-time popup updating through its 5 lifecycle stages without closing or refreshing!
+
+---
+
+#### Demonstration Mode 3: Role & Problem Management Demonstrations
+
+##### 1. Faculty Role Demonstration (`faculty1` / `FacultyPassword123`):
+1. Log in as `faculty1`.
+2. Navigate to **Faculty Dashboard** (`/faculty`).
+3. **Student Roster Management:**
+   - Click the **"Student Roster"** tab.
+   - Click **"Enroll Student"**: Enter USN `01FE24BCS999`, Name `Arjun Patel`, email `arjun@kletech.ac.in`, password `StudentPassword123`.
+   - Click **"Register Student"**. The student is immediately registered and can now log in.
+   - Notice the **Delete (Trash)** button beside each student row to remove student access and cascade old workloads.
+4. **Problems & Test Cases Management:**
+   - Click the **"Problems & Test Cases"** tab.
+   - Click **"View Test Cases"** on Problem 101 ("Two Sum Array Target").
+   - A dedicated drawer pops up showing all sample and hidden evaluation test cases, input parameters, and expected output.
+   - Click **"Add Test Case"** to upload or define new test cases directly.
+   - Notice the **Delete (Trash)** button to delete individual test cases or entire problem specifications.
+
+##### 2. Administrator Platform Controls (`admin` / `AdminPassword123`):
+1. Log in as `admin`.
+2. Navigate to **Administrator Controls** (`/admin`).
+3. **Platform Controls Tab:**
+   - Switch scheduling policy between `First-Come First-Served` and `Priority by Need` with 1 click.
+   - Pause and resume admissions to verify E4 health guard protection.
+   - Click **"Run Reconciliation Audit"** to execute E3 transactional verification across all database resource rows (confirms 0 drift).
+4. **User Management Tab:**
+   - View all registered accounts across roles (`student`, `faculty`, `admin`).
+   - Click **"Add User"** to create new Faculty or Student accounts.
+   - Delete test accounts (with full cascade cleanup of test submissions).
+5. **Cluster Workloads Tab:**
+   - View all submitted workloads across the entire cluster.
+   - Delete stale, completed, or failed workloads using the red Trash button.
+
+---
+
+### Part 4: Running the Real PostgreSQL Concurrency Test
 
 With PostgreSQL 18 running on port 5432, you can run the authoritative two-session PostgreSQL row-locking test:
 

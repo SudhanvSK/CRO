@@ -10,7 +10,8 @@ import {
   PlusCircle,
   RefreshCw,
   Eye,
-  XCircle
+  XCircle,
+  Trash2
 } from 'lucide-react';
 
 interface StudentDashboardProps {
@@ -58,6 +59,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
       fetchJobs();
     } catch (err: any) {
       alert(err.message || 'Failed to cancel job');
+    }
+  };
+
+  const handleDeleteJob = async (jobId: number) => {
+    if (!confirm(`Permanently delete Job #${jobId} and its execution history?`)) return;
+    try {
+      await api.deleteJob(jobId);
+      fetchJobs();
+    } catch (err: any) {
+      alert(err.message || 'Failed to delete job');
     }
   };
 
@@ -230,6 +241,15 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                             title="Cancel job"
                           >
                             <XCircle className="w-4 h-4" />
+                          </button>
+                        )}
+                        {['completed', 'failed', 'cancelled', 'released'].includes(j.state) && (
+                          <button
+                            onClick={() => handleDeleteJob(j.job_id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                            title="Delete job record"
+                          >
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         )}
                       </div>
