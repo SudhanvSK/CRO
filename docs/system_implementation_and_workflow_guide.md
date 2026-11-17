@@ -467,6 +467,212 @@ python scripts/benchmarks/bench_r1_code_eval.py
 ```
 
 ### Pre-Seeded Default Accounts
-- **Student:** `01FE24BCS114` / `password123`
-- **Faculty:** `faculty1` / `password123`
-- **Administrator:** `admin` / `password123`
+- **Student:** `01FE24BCS114` / `StudentPassword123`
+- **Faculty:** `faculty1` / `FacultyPassword123`
+- **Administrator:** `admin` / `AdminPassword123`
+
+---
+
+## 8. Complete Live Demonstration Guide
+
+This section provides exact, reproducible steps for demonstrating the Computing Resource Orchestration System to evaluators, faculty, or technical reviewers.
+
+Two complete demonstration modes are supported:
+1. **Mode A: Multi-Laptop Demonstration (Real Physical Laptops over Wi-Fi / LAN)**
+2. **Mode B: Multi-Terminal Demonstration (Single Laptop Simulating Multiple Clients)**
+
+```
++---------------------------------------------------------------------------------------------------------+
+|                                    CRO DEMONSTRATION ARCHITECTURE                                       |
+|                                                                                                         |
+|     [REMOTE / CLIENT LAPTOP 1]        [REMOTE / CLIENT LAPTOP 2]        [REMOTE / CLIENT LAPTOP 3]      |
+|     (or VS Code Terminal 4)           (or VS Code Terminal 5)           (or VS Code Terminal 6)         |
+|     Student A (Exam Workload)         Student B (Lab Workload)          Student C (Batch Workload)      |
+|     Submits 1 Core, 512 MiB           Submits 2 Cores, 1024 MiB         Submits 4 Cores, 2048 MiB       |
+|               |                                 |                                 |                     |
+|               +---------------------------------+---------------------------------+                     |
+|                                                 | (HTTP REST + WebSocket)                               |
+|                                                 v                                                       |
+|                                     [CENTRAL SERVER LAPTOP]                                             |
+|                                     Host: LAPTOP-PBEEMB5G (e.g. 192.168.29.184)                        |
+|                                                                                                         |
+|       [FastAPI Backend :8000]                 [React Frontend :5173]               [PostgreSQL :5432]   |
+|       - E1: Worker Process Execution          - Glassmorphism & Depth UI           - Authoritative DB   |
+|       - E2: Dual-Queue Scheduler              - Real-Time Hardware Gauges          - Row Locks (E3)     |
+|       - E3: Transaction-Safe Allocation       - Light / Dark Theme Toggle          - 15 BCNF Tables     |
+|       - E4: Heartbeats & Recovery Coordinator - Live Sub-2s WebSocket Stream       - Audit Ledger       |
+|       - Dynamic Hardware Discovery            - Client IP Attribution                                   |
++---------------------------------------------------------------------------------------------------------+
+```
+
+---
+
+### Part 1: Multi-Laptop Demonstration (Same Local Wi-Fi Network)
+
+In this configuration, your laptop acts as the **Central Server**, and other team members' or reviewers' laptops act as **Clients**.
+
+#### 1. What Needs to Be on the Other (Client) Laptops?
+- **Zero Heavy Dependencies:** Client laptops **do NOT** need PostgreSQL, Python backend, Node.js, Vite, or GCC/G++ compilers.
+- **Option 1 (Web Browser - Zero Install):** Any modern browser (Google Chrome, Microsoft Edge, Mozilla Firefox, Safari).
+- **Option 2 (CLI Terminal Simulator - Python Stdlib Only):** Python 3.8+ (standard library only; uses built-in `urllib` and `json`, zero extra `pip` packages).
+
+#### 2. Central Server Setup (Your Laptop)
+1. **Connect to Local Network:** Ensure your laptop and all client laptops are connected to the **same Wi-Fi router or mobile hotspot**.
+2. **Find Your Server LAN IP Address:**
+   Run in PowerShell:
+   ```powershell
+   ipconfig | Select-String "IPv4 Address"
+   ```
+   *(Example output: `IPv4 Address. . . . . . . . . . . : 192.168.29.184`)*
+3. **Configure Windows Firewall (If prompted):** Allow incoming TCP connections on ports `8000` (Backend API) and `5173` (Frontend).
+4. **Configure PostgreSQL Database:**
+   Ensure PostgreSQL 18 is running and user `cro_user` exists:
+   ```powershell
+   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -c "CREATE USER cro_user WITH PASSWORD 'cro_password' SUPERUSER; CREATE DATABASE cro_db OWNER cro_user;"
+   ```
+5. **Start Central Server Backend:**
+   In Terminal 1 (from repository root):
+   ```powershell
+   uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
+   ```
+   *Expected output confirms dynamic hardware detection (e.g. 16 cores, 16,024 MiB RAM, 10% reserve, 0 GPUs), and background loops started.*
+6. **Start React Frontend Dashboard:**
+   In Terminal 2:
+   ```powershell
+   cd frontend
+   npm run dev -- --host 0.0.0.0 --port 5173
+   ```
+   *Frontend is now bound to all network interfaces.*
+
+#### 3. Connecting and Demonstrating from Client Laptops
+
+##### Client Laptop A (Student Exam Workload):
+1. Open browser to: `http://192.168.29.184:5173` *(replace with your Server LAN IP)*.
+2. Sign in as `01FE24BCS114` with password `StudentPassword123`.
+3. Notice the top navigation bar displays:
+   - Green WebSocket status: `LIVE`
+   - Server Identity chip: `LAPTOP-PBEEMB5G (192.168.29.184)`
+4. Click **Submit Workload**:
+   - Workload Category: `Code Evaluation (code_eval)`
+   - Problem: `Addition of Two Numbers`
+   - Resources: `1000 mCPU (1 Core)`, `512 MiB RAM`, `5s Timeout`
+   - Click **Submit Workload**.
+5. Observe:
+   - Job is instantly submitted to Server `192.168.29.184`.
+   - Client IP column in the table displays the client's actual Wi-Fi IP address (e.g. `192.168.29.50`).
+   - Job transitions `QUEUED` $\to$ `ADMITTED` $\to$ `ALLOCATED` $\to$ `RUNNING` $\to$ `COMPLETED` (`AC`).
+
+##### Client Laptop B (Simultaneous Resource Contention):
+1. On a second laptop (or second browser tab), log in as `faculty1` with password `FacultyPassword123` or student `01FE24BCS034`.
+2. Submit a Compute-Intensive workload requesting `4000 mCPU` and `4096 MiB RAM`.
+3. Observe on the projector / Server screen:
+   - CPU and RAM gauges update simultaneously in real time.
+   - The WebSocket Event Feed logs events from both client IPs simultaneously with zero race conditions.
+
+---
+
+### Part 2: Multi-Terminal Demonstration (Single Laptop Simulating Multiple Clients)
+
+You can demonstrate the entire multi-client orchestration architecture from a single laptop using **VS Code Terminals 1 to 6**.
+
+```
++-----------------------------------------------------------------------------------------+
+|                                    VS CODE TERMINALS                                    |
+|                                                                                         |
+|  [TERMINAL 1]            [TERMINAL 2]            [TERMINAL 3]                           |
+|  PostgreSQL 18           FastAPI Backend         Vite Frontend                          |
+|  Database Service        Orchestrator Engines    Glassmorphism Dashboard                |
+|  Port 5432               Port 8000               Port 5173                              |
+|                                                                                         |
+|  [TERMINAL 4]            [TERMINAL 5]            [TERMINAL 6]                           |
+|  Client A (Exam)         Client B (Lab)          Client C (Contention Batch)            |
+|  Student 01FE24BCS114    Student 01FE24BCS034    Student 01FE24BCS005                   |
+|  Submits 1000m / 512M    Submits 2000m / 1024M   Submits 8000m / 8192M                  |
++-----------------------------------------------------------------------------------------+
+```
+
+#### Terminal-by-Terminal Execution Guide
+
+##### Terminal 1: Database Setup
+Ensure PostgreSQL has the project user and database:
+```powershell
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -c "CREATE USER cro_user WITH PASSWORD 'cro_password' SUPERUSER; CREATE DATABASE cro_db OWNER cro_user;"
+```
+
+##### Terminal 2: Central Server Backend
+```powershell
+uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
+```
+*Verify output:*
+- Hardware detected: 16 Cores, 16,024 MiB physical RAM, 10% reserve.
+- Background loops started: 500ms admission cycle, 1.0s liveness sweep, 5.0s host health check.
+
+##### Terminal 3: Vite Frontend Dashboard
+```powershell
+cd frontend
+npm run dev -- --host 0.0.0.0 --port 5173
+```
+*Open `http://localhost:5173` on one side of your screen. Keep this window visible throughout the demo.*
+
+##### Terminal 4: Client A Simulator (Student 1 / Code Evaluation)
+In a new VS Code terminal:
+```powershell
+python scripts/client_simulator.py --server http://127.0.0.1:8000 --client-id "Client-A" --user 01FE24BCS114 --password StudentPassword123 --auto-submit --cpu 1000 --ram 512 --type code_eval
+```
+*What happens:*
+- Authenticates securely with E4 and receives JWT session token.
+- Dispatches code evaluation request.
+- Terminal streams state transitions: `QUEUED` $\to$ `ADMITTED` $\to$ `ALLOCATED` $\to$ `RUNNING` $\to$ `COMPLETED`.
+- Browser dashboard immediately reflects the state changes and test results (`Accepted`, 2/2 test cases passed).
+
+##### Terminal 5: Client B Simulator (Student 2 / Compute Workload)
+In a new VS Code terminal:
+```powershell
+python scripts/client_simulator.py --server http://127.0.0.1:8000 --client-id "Client-B" --user 01FE24BCS034 --password StudentPassword123 --auto-submit --cpu 2000 --ram 1024 --type cpu_intensive
+```
+*What happens:*
+- Runs concurrently alongside Client A.
+- E3 locks candidate rows in ascending `resource_id` order.
+- On the dashboard, CPU Gauge increases to reflect both allocations.
+
+##### Terminal 6: Client C Simulator (Batch Resource Contention & Starvation Guard)
+In a new VS Code terminal:
+```powershell
+python scripts/client_simulator.py --server http://127.0.0.1:8000 --client-id "Client-C" --user 01FE24BCS005 --password StudentPassword123 --auto-submit --cpu 8000 --ram 8192 --type memory_intensive
+```
+*What happens:*
+- Client C requests heavy capacity.
+- If existing jobs consume available allocatable capacity, Client C waits in the E2 queue.
+- As soon as Client A and B complete, E3 executes idempotent release, and E2's 500ms admission cycle automatically admits Client C without manual intervention.
+
+---
+
+### Part 3: Running the Real PostgreSQL Concurrency Test
+
+With PostgreSQL 18 running on port 5432, you can run the authoritative two-session PostgreSQL row-locking test:
+
+```powershell
+python -m pytest backend/tests/concurrency/test_e3_concurrency.py -v
+```
+
+Or run the standalone concurrency verification script:
+```powershell
+python scripts/verify_postgres_concurrency.py
+```
+
+*Expected Verification Output:*
+- Two independent PostgreSQL database sessions connect simultaneously.
+- Both issue concurrent transactions attempting to allocate competing resources.
+- Strict `SELECT FOR UPDATE` ascending row-level locking serializes access.
+- Exactly one transaction commits; competing transaction safely returns `REFUSED` with clean rollback.
+- **Zero over-allocation on PostgreSQL.**
+
+---
+
+### Key Visual Features to Show Evaluators in the UI:
+1. **Light / Dark Mode Switch:** Click the Sun/Moon icon in the top navbar to showcase tactile glass surfaces in both modes.
+2. **Server Hardware Card:** Shows discovered specs (Intel Core i7-1360P, 16 Cores, 16 GB RAM, 0 discrete GPUs).
+3. **4-Engine Tabs:** Click through `E1: Execution`, `E2: Scheduling`, `E3: Allocation`, and `E4: Recovery` on the Live Monitor page.
+4. **Live Event Stream Ticker:** Shows sub-2s WebSocket event messages sliding in at the bottom right.
+5. **Client IP Tracking:** Open Job Details to demonstrate that the server records and displays the IP address of the laptop that submitted each workload.
+
