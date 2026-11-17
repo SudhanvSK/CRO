@@ -82,8 +82,10 @@ class CROClient:
             return False
 
         self.token = resp.get("token")
-        self.user_info = resp.get("user")
-        print(f"[{self.client_id}] [AUTH SUCCESS] Logged in as {self.user_info.get('full_name')} (Role: {self.user_info.get('role')})")
+        self.user_info = resp.get("user") or resp
+        full_name = self.user_info.get("full_name") or self.user_info.get("user_id") or username
+        role = self.user_info.get("role") or "user"
+        print(f"[{self.client_id}] [AUTH SUCCESS] Logged in as {full_name} (Role: {role})")
         return True
 
     def submit_workload(
@@ -93,7 +95,9 @@ class CROClient:
         ram_mib: int = 512,
         vram_mib: int = 0,
         time_limit_s: int = 5,
-        command: str = "python3 -c 'import time; time.sleep(1); print(\"Workload task complete\")'"
+        command: str = "python3 -c 'import time; time.sleep(1); print(\"Workload task complete\")'",
+        problem_id: Optional[int] = None,
+        source_code: Optional[str] = None
     ) -> Optional[int]:
         if not self.token:
             print(f"[{self.client_id}] Error: Must authenticate before submitting workload.")
@@ -112,9 +116,21 @@ class CROClient:
             "cpu_milli": cpu_milli,
             "ram_mib": ram_mib,
             "vram_mib": vram_mib,
-            "time_limit_s": time_limit_s,
-            "command": command
+            "time_limit_s": time_limit_s
         }
+
+        if workload_type == "code_eval":
+            payload["problem_id"] = problem_id or 1
+            payload["source_code"] = source_code or (
+                "import sys\n"
+                "parts = sys.stdin.read().split()\n"
+                "if len(parts) >= 2:\n"
+                "    print(int(parts[0]) + int(parts[1]))\n"
+            )
+            print(f"  - Target Problem:   Problem #{payload['problem_id']} (Addition of Two Numbers)")
+        else:
+            payload["command"] = command
+            print(f"  - Exec Command:     {command}")
 
         resp = make_request(f"{self.server_url}/api/jobs", method="POST", data=payload, token=self.token)
         if resp.get("error"):
@@ -156,6 +172,10 @@ class CROClient:
                     if att.get("ended_at") and att.get("started_at"):
                         print(f"  - Started At:        {att.get('started_at')}")
                         print(f"  - Ended At:          {att.get('ended_at')}")
+                    test_results = att.get("test_results", [])
+                    if test_results:
+                        passed = len([t for t in test_results if t.get("verdict") == "Accepted"])
+                        print(f"  - Test Cases:        {passed}/{len(test_results)} Passed (Accepted)")
                 return current_state
 
             time.sleep(poll_interval_s)
@@ -179,30 +199,35 @@ def run_interactive_menu(client: CROClient):
 
     while True:
         print("\nDemonstration Actions:")
-        print("  1. Submit Preset A: CPU-Intensive Workload (1 Core, 512 MiB)")
-        print("  2. Submit Preset B: Compute Workload (2 Cores, 1024 MiB)")
-        print("  3. Submit Preset C: GPU Workload (1000 mCPU, 2048 MiB, 2048 MiB VRAM)")
-        print("  4. Submit Custom Workload")
-        print("  5. View My Submitted Jobs")
-        print("  6. Refresh Server System Info")
+        print("  1. Submit Preset A: Code Evaluation (Problem 1: Addition of Two Numbers)")
+        print("  2. Submit Preset B: CPU-Intensive Compute Workload (1 Core, 512 MiB)")
+        print("  3. Submit Preset C: Memory-Intensive Workload (2 Cores, 2048 MiB)")
+        print("  4. Submit Preset D: GPU Workload (1000 mCPU, 2048 MiB, 2048 MiB VRAM)")
+        print("  5. Submit Custom Workload")
+        print("  6. View My Submitted Jobs")
+        print("  7. Refresh Server System Info")
         print("  0. Exit Client Simulator")
 
-        choice = input("\nSelect action (0-6): ").strip()
+        choice = input("\nSelect action (0-7): ").strip()
         if choice == "1":
-            jid = client.submit_workload("cpu_intensive", 1000, 512, 0, 5)
+            jid = client.submit_workload("code_eval", 1000, 512, 0, 5)
             if jid:
                 client.track_job(jid)
         elif choice == "2":
-            jid = client.submit_workload("cpu_intensive", 2000, 1024, 0, 8)
+            jid = client.submit_workload("cpu_intensive", 1000, 512, 0, 5)
             if jid:
                 client.track_job(jid)
         elif choice == "3":
-            jid = client.submit_workload("gpu_intensive", 1000, 2048, 2048, 10)
+            jid = client.submit_workload("memory_intensive", 2000, 2048, 0, 8)
             if jid:
                 client.track_job(jid)
         elif choice == "4":
+            jid = client.submit_workload("gpu_intensive", 1000, 2048, 2048, 10)
+            if jid:
+                client.track_job(jid)
+        elif choice == "5":
             try:
-                wt = input("Workload Type (cpu_intensive/code_eval/gpu_intensive) [cpu_intensive]: ").strip() or "cpu_intensive"
+                wt = input("Workload Type (code_eval/cpu_intensive/memory_intensive/gpu_intensive) [code_eval]: ").strip() or "code_eval"
                 cpu = int(input("Requested CPU (milli, e.g. 1000) [1000]: ").strip() or 1000)
                 ram = int(input("Requested RAM (MiB, e.g. 512) [512]: ").strip() or 512)
                 vram = int(input("Requested VRAM (MiB, e.g. 0) [0]: ").strip() or 0)
@@ -212,15 +237,16 @@ def run_interactive_menu(client: CROClient):
                     client.track_job(jid)
             except ValueError:
                 print("Invalid number input.")
-        elif choice == "5":
+        elif choice == "6":
             resp = make_request(f"{client.server_url}/api/jobs?owner=me", token=client.token)
             jobs = resp.get("jobs", [])
-            print(f"\nJobs Submitted by '{client.user_info.get('user_id')}' (Total: {len(jobs)}):")
+            uid = client.user_info.get("user_id") if client.user_info else "current_user"
+            print(f"\nJobs Submitted by '{uid}' (Total: {len(jobs)}):")
             print(f"  {'Job ID':<8} {'Type':<16} {'State':<12} {'CPU':<8} {'RAM':<8} {'Client IP':<16} {'Submitted'}")
             print("  " + "-" * 75)
             for j in jobs[:10]:
                 print(f"  #{j.get('job_id'):<7} {j.get('type_code'):<16} {j.get('state'):<12} {j.get('cpu_milli')}m {j.get('ram_mib')}M {j.get('client_ip') or 'local':<16} {j.get('submitted_at')[:19]}")
-        elif choice == "6":
+        elif choice == "7":
             client.discover_server()
         elif choice == "0":
             print(f"Exiting client simulator for {client.client_id}.")
