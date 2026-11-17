@@ -375,20 +375,44 @@ def init_db(engine=sync_engine):
                 at=now - timedelta(minutes=29)
             ))
 
-        # 7. Clean orphaned queued jobs on startup (prevents phantom stuck queued jobs)
-        stuck_queued = session.query(Job).filter(
-            Job.state == "queued",
-            Job.submitted_at < (now - timedelta(minutes=5))
+        # 7. Clean orphaned active jobs on startup (prevents phantom stuck queued/allocated/running jobs from previous server runs)
+        stuck_active = session.query(Job).filter(
+            Job.state.in_(["queued", "admitted", "allocated", "running"]),
+            Job.submitted_at < (now - timedelta(minutes=3))
         ).all()
-        for sj in stuck_queued:
+        for sj in stuck_active:
+            old_st = sj.state
             sj.state = "cancelled"
             session.add(JobStateHistory(
                 job_id=sj.job_id,
-                from_state="queued",
+                from_state=old_st,
                 to_state="cancelled",
                 actor="system:startup_guard",
-                reason="Cleaned stale queued job from previous session",
+                reason=f"Cleaned stale {old_st} job from previous server session",
                 at=now
             ))
+            # Safely release allocations if any were committed
+            try:
+                from app.engines.e3_allocation.service import e3_service
+                e3_service.release(session, sj.job_id)
+            except Exception:
+                pass
+
+        # Clean orphan worker_liveness entries whose attempt_ids no longer exist in attempts table
+        try:
+            valid_attempt_ids = set([r[0] for r in session.query(Attempt.attempt_id).all()])
+            all_liveness = session.query(WorkerLiveness).all()
+            for wl in all_liveness:
+                if wl.attempt_id not in valid_attempt_ids:
+                    session.delete(wl)
+        except Exception:
+            pass
 
         session.commit()
+
+        # Reconcile & repair resource allocated amounts so capacity counter is strictly 0-drift
+        try:
+            from app.engines.e3_allocation.service import e3_service
+            e3_service.repair_drift(session)
+        except Exception:
+            pass

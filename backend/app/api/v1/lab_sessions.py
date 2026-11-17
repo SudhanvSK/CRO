@@ -5,7 +5,7 @@ Endpoints:
 - GET  /api/lab-sessions/{id}
 - POST /api/lab-sessions
 """
-from typing import List
+from typing import List, Optional
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -22,6 +22,12 @@ class CreateLabSessionRequest(BaseModel):
     kind: str = Field(..., example="exam", description="'exam' (need_class 1) or 'lab' (need_class 2)")
     opens_at: datetime
     closes_at: datetime
+
+class UpdateLabSessionRequest(BaseModel):
+    title: Optional[str] = Field(None, max_length=128)
+    kind: Optional[str] = None
+    opens_at: Optional[datetime] = None
+    closes_at: Optional[datetime] = None
 
 class LabSessionItem(BaseModel):
     lab_session_id: int
@@ -120,3 +126,58 @@ def create_lab_session(
         closes_at=session.closes_at,
         is_active=active
     )
+
+@router.put("/{session_id}", response_model=LabSessionItem)
+def update_lab_session(
+    session_id: int,
+    req: UpdateLabSessionRequest,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(require_role(["faculty", "admin"]))
+):
+    """Updates an existing lab or exam session schedule"""
+    s = db.query(LabSession).filter(LabSession.lab_session_id == session_id).first()
+    if not s:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Lab session {session_id} not found")
+
+    if req.title is not None:
+        s.title = req.title.strip()
+    if req.kind is not None and req.kind in ["exam", "lab"]:
+        s.kind = req.kind
+    if req.opens_at is not None:
+        s.opens_at = req.opens_at
+    if req.closes_at is not None:
+        s.closes_at = req.closes_at
+
+    db.commit()
+    db.refresh(s)
+
+    from datetime import timezone
+    now = datetime.now(timezone.utc)
+    s_open = s.opens_at.replace(tzinfo=timezone.utc) if s.opens_at.tzinfo is None else s.opens_at
+    s_close = s.closes_at.replace(tzinfo=timezone.utc) if s.closes_at.tzinfo is None else s.closes_at
+    active = (s_open <= now <= s_close)
+
+    return LabSessionItem(
+        lab_session_id=s.lab_session_id,
+        faculty_id=s.faculty_id,
+        title=s.title,
+        kind=s.kind,
+        opens_at=s.opens_at,
+        closes_at=s.closes_at,
+        is_active=active
+    )
+
+@router.delete("/{session_id}")
+def delete_lab_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(require_role(["faculty", "admin"]))
+):
+    """Deletes a scheduled lab session"""
+    s = db.query(LabSession).filter(LabSession.lab_session_id == session_id).first()
+    if not s:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Lab session {session_id} not found")
+
+    db.delete(s)
+    db.commit()
+    return {"message": f"Lab session #{session_id} deleted successfully", "deleted": True}

@@ -183,6 +183,19 @@ class SystemOrchestrator:
                 logger.info(f"Execution completed for Job {job_id}: {summary.verdict}")
             except Exception as e:
                 logger.error(f"Execution error for Job {job_id}: {e}", exc_info=True)
+                try:
+                    # Fail-safe: transition job to failed and release resources to prevent stuck allocation
+                    from app.engines.e4_monitoring.schemas import JobState
+                    self.e4_state.transition_job_state(
+                        session=session,
+                        job_id=job_id,
+                        to_state=JobState.FAILED,
+                        actor="system:supervisor",
+                        reason=f"Execution error: {str(e)[:120]}"
+                    )
+                    self.e3.release(session, job_id)
+                except Exception as cleanup_err:
+                    logger.error(f"Failed to clean up job {job_id} after execution error: {cleanup_err}")
 
     # ================= Background Service Loops =================
 

@@ -205,6 +205,18 @@ class ApiService {
     });
   }
 
+  async updateProblem(problemId: number, data: {
+    title?: string;
+    description?: string;
+    time_limit_ms?: number;
+    memory_limit_mib?: number;
+  }): Promise<ProblemSummary> {
+    return this.request(`/problems/${problemId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
   async listProblemTestCases(problemId: number): Promise<Array<{
     case_no: number;
     is_sample: boolean;
@@ -222,6 +234,17 @@ class ApiService {
   }): Promise<any> {
     return this.request(`/problems/${problemId}/test_cases`, {
       method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateProblemTestCase(problemId: number, caseNo: number, data: {
+    input_text?: string;
+    expected_output?: string;
+    is_sample?: boolean;
+  }): Promise<any> {
+    return this.request(`/problems/${problemId}/test_cases/${caseNo}`, {
+      method: 'PUT',
       body: JSON.stringify(data),
     });
   }
@@ -271,6 +294,18 @@ class ApiService {
     });
   }
 
+  async updateUser(userId: string, data: {
+    full_name?: string;
+    email?: string;
+    password?: string;
+    role?: string;
+  }): Promise<any> {
+    return this.request(`/users/${userId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
   // --- Lab Sessions ---
   async listLabSessions(): Promise<LabSessionItem[]> {
     return this.request<LabSessionItem[]>('/lab-sessions');
@@ -285,6 +320,24 @@ class ApiService {
     return this.request('/lab-sessions', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async updateLabSession(sessionId: number, data: {
+    title?: string;
+    kind?: 'exam' | 'lab';
+    opens_at?: string;
+    closes_at?: string;
+  }): Promise<LabSessionItem> {
+    return this.request(`/lab-sessions/${sessionId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteLabSession(sessionId: number): Promise<{ message: string; deleted: boolean }> {
+    return this.request(`/lab-sessions/${sessionId}`, {
+      method: 'DELETE',
     });
   }
   // --- System & Hardware Info ---

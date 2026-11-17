@@ -29,6 +29,12 @@ class CreateUserRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=128, example="priya@kletech.ac.in")
     password: str = Field(..., min_length=6, example="StudentPassword123")
 
+class UpdateUserRequest(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=128)
+    email: Optional[str] = Field(None, min_length=3, max_length=128)
+    password: Optional[str] = Field(None, min_length=6)
+    role: Optional[str] = None
+
 class UserSummary(BaseModel):
     user_id: str
     role: str
@@ -196,3 +202,45 @@ def delete_user(
         "user_id": user_id,
         "message": f"User '{user_id}' ({target.full_name}) successfully removed"
     }
+
+@router.put("/{user_id}", response_model=UserSummary)
+def update_user(
+    user_id: str,
+    req: UpdateUserRequest,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(require_role(["faculty", "admin"]))
+):
+    """
+    Updates a user record (full name, email, password, and optionally role for admin).
+    - Faculty: Can update students.
+    - Admin: Can update any user.
+    """
+    target = db.query(User).filter(User.user_id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"User '{user_id}' not found")
+
+    if current_user.role == "faculty" and target.role != "student":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Faculty can only edit student records")
+
+    if req.full_name is not None:
+        target.full_name = req.full_name.strip()
+    if req.email is not None:
+        target.email = req.email.strip().lower()
+    if req.password is not None and req.password.strip():
+        target.password_hash = AuthService.hash_password(req.password.strip())
+    if req.role is not None and current_user.role == "admin" and user_id != "admin":
+        if req.role in ["student", "faculty", "admin"]:
+            target.role = req.role
+
+    db.commit()
+    db.refresh(target)
+
+    job_count = db.query(Job).filter(Job.user_id == user_id).count()
+    return UserSummary(
+        user_id=target.user_id,
+        role=target.role,
+        full_name=target.full_name,
+        email=target.email,
+        created_at=target.created_at,
+        job_count=job_count
+    )

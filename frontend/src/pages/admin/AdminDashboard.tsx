@@ -17,7 +17,9 @@ import {
   UserPlus,
   Trash2,
   Eye,
-  Sliders
+  Sliders,
+  Pencil,
+  X
 } from 'lucide-react';
 
 interface ManagedUser {
@@ -47,6 +49,7 @@ export const AdminDashboard: React.FC = () => {
   const [newEmail, setNewEmail] = useState('');
   const [newRole, setNewRole] = useState<'faculty' | 'student'>('student');
   const [newPassword, setNewPassword] = useState('WelcomePassword123');
+  const [editingUser, setEditingUser] = useState<any | null>(null);
 
   // Workload Management state
   const [clusterJobs, setClusterJobs] = useState<JobSummary[]>([]);
@@ -176,6 +179,27 @@ export const AdminDashboard: React.FC = () => {
       fetchUsers();
     } catch (err: any) {
       alert(err.message || 'Failed to create user');
+    }
+  };
+
+  const handleUpdateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setLoading(true);
+    try {
+      await api.updateUser(editingUser.user_id, {
+        full_name: editingUser.full_name,
+        email: editingUser.email,
+        role: editingUser.role,
+        password: editingUser.password || undefined,
+      });
+      setMessage(`User account ${editingUser.user_id} updated successfully.`);
+      setEditingUser(null);
+      fetchUsers();
+    } catch (err: any) {
+      alert(err.message || 'Failed to update user');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -517,15 +541,24 @@ export const AdminDashboard: React.FC = () => {
                           {u.created_at ? new Date(u.created_at).toLocaleDateString() : '-'}
                         </td>
                         <td className="py-3 px-4 text-right">
-                          {u.user_id !== 'admin' && (
+                          <div className="flex items-center justify-end gap-1.5">
                             <button
-                              onClick={() => handleDeleteUser(u)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                              title="Delete user account and cascade workloads"
+                              onClick={() => setEditingUser({ ...u })}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-sky-500/10 transition-colors"
+                              title="Edit user details"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Pencil className="w-4 h-4" />
                             </button>
-                          )}
+                            {u.user_id !== 'admin' && (
+                              <button
+                                onClick={() => handleDeleteUser(u)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                                title="Delete user account and cascade workloads"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -738,6 +771,110 @@ export const AdminDashboard: React.FC = () => {
                   className="tactile-btn tactile-btn-primary px-4 py-1.5 text-xs rounded-xl font-semibold"
                 >
                   Create Account
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit User Modal */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
+          <div className="glass-card w-full max-w-md p-6 border border-white/10 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-sky-400" />
+                Edit User Account ({editingUser.user_id})
+              </h2>
+              <button
+                onClick={() => setEditingUser(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateUser} className="space-y-3">
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Account Role</label>
+                {editingUser.user_id === 'admin' ? (
+                  <span className="text-xs font-mono font-bold text-rose-300">ADMIN (System Protected)</span>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingUser({ ...editingUser, role: 'student' })}
+                      className={`py-2 text-xs font-semibold rounded-xl border transition-all ${
+                        editingUser.role === 'student'
+                          ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                          : 'border-white/10 text-slate-400 hover:bg-white/5'
+                      }`}
+                    >
+                      Student
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingUser({ ...editingUser, role: 'faculty' })}
+                      className={`py-2 text-xs font-semibold rounded-xl border transition-all ${
+                        editingUser.role === 'faculty'
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          : 'border-white/10 text-slate-400 hover:bg-white/5'
+                      }`}
+                    >
+                      Faculty
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editingUser.full_name}
+                  onChange={(e) => setEditingUser({ ...editingUser, full_name: e.target.value })}
+                  className="glass-input w-full text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Email</label>
+                <input
+                  type="email"
+                  required
+                  value={editingUser.email}
+                  onChange={(e) => setEditingUser({ ...editingUser, email: e.target.value })}
+                  className="glass-input w-full text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Reset Password (leave empty to keep unchanged)</label>
+                <input
+                  type="password"
+                  placeholder="New password..."
+                  value={editingUser.password || ''}
+                  onChange={(e) => setEditingUser({ ...editingUser, password: e.target.value })}
+                  className="glass-input w-full text-xs font-mono"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-white/10 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="tactile-btn tactile-btn-secondary px-3 py-1.5 text-xs rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="tactile-btn tactile-btn-primary px-4 py-1.5 text-xs rounded-xl font-semibold"
+                >
+                  Save Changes
                 </button>
               </div>
             </form>

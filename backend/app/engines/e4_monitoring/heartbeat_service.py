@@ -26,6 +26,14 @@ class HeartbeatMonitorService:
     def register_worker(self, session: Session, attempt_id: int, job_id: int) -> WorkerLiveness:
         """Initializes heartbeat tracking for a new worker execution attempt"""
         now = datetime.now(timezone.utc)
+        existing = session.query(WorkerLiveness).filter(WorkerLiveness.attempt_id == attempt_id).first()
+        if existing:
+            existing.job_id = job_id
+            existing.last_beat_at = now
+            existing.status = WorkerStatus.ALIVE.value
+            session.commit()
+            return existing
+
         liveness = WorkerLiveness(
             attempt_id=attempt_id,
             job_id=job_id,

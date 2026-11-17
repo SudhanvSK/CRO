@@ -25,6 +25,17 @@ class TestCaseInput(BaseModel):
     expected_output: str
     is_sample: bool = False
 
+class UpdateProblemRequest(BaseModel):
+    title: Optional[str] = Field(None, max_length=128)
+    description: Optional[str] = None
+    time_limit_ms: Optional[int] = Field(None, ge=100, le=30000)
+    memory_limit_mib: Optional[int] = Field(None, ge=16, le=4096)
+
+class UpdateTestCaseRequest(BaseModel):
+    input_text: Optional[str] = None
+    expected_output: Optional[str] = None
+    is_sample: Optional[bool] = None
+
 class CreateProblemRequest(BaseModel):
     title: str = Field(..., max_length=128, example="Fibonacci Number")
     description: str = Field(..., example="Given an integer n, calculate the n-th Fibonacci number.")
@@ -304,3 +315,70 @@ def delete_problem(
     db.commit()
 
     return {"message": f"Problem #{problem_id} ({p.title}) and its test cases were deleted", "deleted": True}
+
+@router.put("/{problem_id}", response_model=ProblemSummary)
+def update_problem(
+    problem_id: int,
+    req: UpdateProblemRequest,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(require_role(["faculty", "admin"]))
+):
+    """Updates problem title, description, time limit, and memory limit"""
+    p = db.query(Problem).filter(Problem.problem_id == problem_id).first()
+    if not p:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Problem {problem_id} not found")
+
+    if req.title is not None:
+        p.title = req.title.strip()
+    if req.description is not None:
+        p.description = req.description.strip()
+    if req.time_limit_ms is not None:
+        p.time_limit_ms = req.time_limit_ms
+    if req.memory_limit_mib is not None:
+        p.memory_limit_mib = req.memory_limit_mib
+
+    db.commit()
+    db.refresh(p)
+    return ProblemSummary(
+        problem_id=p.problem_id,
+        created_by=p.created_by,
+        title=p.title,
+        description=p.description,
+        time_limit_ms=p.time_limit_ms,
+        memory_limit_mib=p.memory_limit_mib,
+        created_at=p.created_at
+    )
+
+@router.put("/{problem_id}/test_cases/{case_no}")
+def update_test_case(
+    problem_id: int,
+    case_no: int,
+    req: UpdateTestCaseRequest,
+    db: Session = Depends(get_db),
+    current_user: SessionUser = Depends(require_role(["faculty", "admin"]))
+):
+    """Updates an existing test case's input, expected output, and sample flag"""
+    tc = db.query(TestCase).filter(TestCase.problem_id == problem_id, TestCase.case_no == case_no).first()
+    if not tc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Test case #{case_no} not found for Problem {problem_id}")
+
+    base_dir = settings.STORAGE_BASE_DIR / "problems" / str(problem_id)
+    base_dir.mkdir(parents=True, exist_ok=True)
+
+    if req.input_text is not None:
+        in_path = base_dir / f"case{case_no}_in.txt"
+        with open(in_path, "w", encoding="utf-8") as f:
+            f.write(req.input_text)
+        tc.input_path = str(in_path.resolve())
+
+    if req.expected_output is not None:
+        out_path = base_dir / f"case{case_no}_out.txt"
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(req.expected_output)
+        tc.expected_path = str(out_path.resolve())
+
+    if req.is_sample is not None:
+        tc.is_sample = req.is_sample
+
+    db.commit()
+    return {"message": f"Test case #{case_no} for Problem {problem_id} updated successfully"}
