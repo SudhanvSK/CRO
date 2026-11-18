@@ -119,9 +119,12 @@ class CROClient:
             "time_limit_s": time_limit_s
         }
 
-        if workload_type == "code_eval":
+        if source_code:
+            payload["source_code"] = source_code
+            print(f"  - Payload Source:   Attached custom script ({len(source_code)} characters)")
+        elif workload_type == "code_eval":
             payload["problem_id"] = problem_id or 1
-            payload["source_code"] = source_code or (
+            payload["source_code"] = (
                 "import sys\n"
                 "parts = sys.stdin.read().split()\n"
                 "if len(parts) >= 2:\n"
@@ -176,6 +179,16 @@ class CROClient:
                     if test_results:
                         passed = len([t for t in test_results if t.get("verdict") == "Accepted"])
                         print(f"  - Test Cases:        {passed}/{len(test_results)} Passed (Accepted)")
+
+                    # Print captured sandbox console output
+                    if att.get("stdout"):
+                        print(f"\n[{self.client_id}] --- Sandbox Output (stdout) ---")
+                        print(att.get("stdout").strip())
+                        print(f"[{self.client_id}] ---------------------------------")
+                    if att.get("stderr"):
+                        print(f"\n[{self.client_id}] --- Sandbox Output (stderr) ---")
+                        print(att.get("stderr").strip())
+                        print(f"[{self.client_id}] ---------------------------------")
                 return current_state
 
             time.sleep(poll_interval_s)
@@ -262,7 +275,10 @@ def main():
     parser.add_argument("--cpu", type=int, default=1000, help="CPU milli for auto submit")
     parser.add_argument("--ram", type=int, default=512, help="RAM MiB for auto submit")
     parser.add_argument("--vram", type=int, default=0, help="VRAM MiB for auto submit")
-    parser.add_argument("--type", default="cpu_intensive", help="Workload type")
+    parser.add_argument("--type", default="cpu_intensive", help="Workload type (cpu_intensive, gpu_intensive, memory_intensive, code_eval)")
+    parser.add_argument("--time-limit", type=int, default=15, help="Time limit in seconds (default: 15)")
+    parser.add_argument("--file", default=None, help="Path to Python script file to execute in server sandbox")
+    parser.add_argument("--code", default=None, help="Inline Python source code string to execute in server sandbox")
 
     args = parser.parse_args()
 
@@ -273,16 +289,29 @@ def main():
     if not client.login(username=args.user, password=args.password):
         sys.exit(1)
 
-    if args.auto_submit:
+    source_code = None
+    if args.file:
+        try:
+            with open(args.file, "r", encoding="utf-8") as f:
+                source_code = f.read()
+            print(f"[{args.client_id}] Loaded payload script from '{args.file}' ({len(source_code)} bytes)")
+        except Exception as e:
+            print(f"[{args.client_id}] Error reading script file '{args.file}': {e}")
+            sys.exit(1)
+    elif args.code:
+        source_code = args.code
+
+    if args.auto_submit or source_code is not None:
         jid = client.submit_workload(
             workload_type=args.type,
             cpu_milli=args.cpu,
             ram_mib=args.ram,
             vram_mib=args.vram,
-            time_limit_s=5
+            time_limit_s=args.time_limit,
+            source_code=source_code
         )
         if jid:
-            client.track_job(jid)
+            client.track_job(jid, timeout_s=float(args.time_limit + 15))
     else:
         run_interactive_menu(client)
 

@@ -17,6 +17,7 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
   const [timeLimitS, setTimeLimitS] = useState(10);
   const [selectedProblemId, setSelectedProblemId] = useState<number | null>(1);
   const [selectedLabSessionId, setSelectedLabSessionId] = useState<number | null>(1);
+  const [payloadMode, setPayloadMode] = useState<'script' | 'command'>('script');
   const [sourceCode, setSourceCode] = useState(
     '#include <stdio.h>\n\nint main() {\n    int a, b;\n    if (scanf("%d %d", &a, &b) == 2) {\n        printf("%d\\n", a + b);\n    }\n    return 0;\n}'
   );
@@ -77,11 +78,53 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
         'python3 -c "import time; print(\'Allocating memory buffer...\'); data = bytearray(256 * 1024 * 1024); time.sleep(6); print(\'Memory workload completed\')"'
       );
     } else if (type === 'gpu_intensive') {
-      setCpuMilli(1000);
+      setCpuMilli(2000);
       setRamMib(2048);
       setVramMib(0);
       setDurationS(6);
-      setTimeLimitS(15);
+      setTimeLimitS(20);
+      setSourceCode(
+`import sys, time
+
+print("==> Initializing Hardware Stress Engine...")
+
+try:
+    import torch
+    has_cuda = torch.cuda.is_available()
+    device = torch.device("cuda" if has_cuda else "cpu")
+    device_name = torch.cuda.get_device_name(0) if has_cuda else "Host CPU (No CUDA)"
+    print(f"[Device] Using {device_name} (PyTorch {torch.__version__})")
+    
+    dim = 2048 if has_cuda else 1024
+    a = torch.randn(dim, dim, device=device)
+    b = torch.randn(dim, dim, device=device)
+    
+    start_t = time.time()
+    ops = 0
+    while time.time() - start_t < 5.0:
+        c = torch.matmul(a, b)
+        a = torch.sin(c)
+        ops += 1
+        if has_cuda:
+            torch.cuda.synchronize()
+            
+    elapsed = time.time() - start_t
+    gflops = (ops * 2.0 * (dim ** 3) * 1e-9) / max(elapsed, 0.001)
+    print(f"[Completed] {ops} GEMM iterations in {elapsed:.2f}s")
+    print(f"[Throughput] Estimated {gflops:.2f} GFLOPS ({gflops / 1000.0:.2f} TFLOPS)")
+
+except ImportError:
+    import math
+    print("[Fallback] Running native multi-core CPU math stress...")
+    t0 = time.time()
+    ops = 0
+    while time.time() - t0 < 5.0:
+        _ = [math.sin(i) * math.cos(i) for i in range(100_000)]
+        ops += 1
+    print(f"[Completed] {ops} CPU stress iterations in {time.time()-t0:.2f}s")
+
+print("==> Stress workload finished successfully.")`
+      );
       setCommand('python3 -c "import time; print(\'GPU workload check...\'); time.sleep(6); print(\'GPU task finished\')"');
     } else if (type === 'mixed') {
       setCpuMilli(2000);
@@ -110,6 +153,8 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
 
       if (workloadType === 'code_eval') {
         payload.problem_id = selectedProblemId;
+        payload.source_code = sourceCode;
+      } else if (payloadMode === 'script') {
         payload.source_code = sourceCode;
       } else {
         payload.command = command;
@@ -380,7 +425,7 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
                 <Code className="w-4 h-4 text-sky-400" /> Solution Source Code (C / Python)
               </label>
               <textarea
-                rows={5}
+                rows={6}
                 value={sourceCode}
                 onChange={(e) => setSourceCode(e.target.value)}
                 className="glass-input w-full font-mono text-xs leading-relaxed"
@@ -388,17 +433,59 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
               />
             </div>
           ) : (
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 mb-1.5 flex items-center gap-1.5">
-                <Code className="w-4 h-4 text-sky-400" /> Command Payload Script
-              </label>
-              <textarea
-                rows={3}
-                value={command}
-                onChange={(e) => setCommand(e.target.value)}
-                className="glass-input w-full font-mono text-xs"
-                placeholder="python3 -c '...'"
-              />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 flex items-center gap-1.5">
+                  <Code className="w-4 h-4 text-sky-400" /> Workload Execution Payload
+                </label>
+                <div className="flex items-center gap-1 p-0.5 rounded-lg bg-black/40 border border-white/10 text-[11px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() => setPayloadMode('script')}
+                    className={`px-2 py-0.5 rounded ${
+                      payloadMode === 'script'
+                        ? 'bg-sky-500/20 text-sky-300 font-bold'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Python Script (.py)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPayloadMode('command')}
+                    className={`px-2 py-0.5 rounded ${
+                      payloadMode === 'command'
+                        ? 'bg-sky-500/20 text-sky-300 font-bold'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Shell Command
+                  </button>
+                </div>
+              </div>
+
+              {payloadMode === 'script' ? (
+                <div>
+                  <textarea
+                    rows={7}
+                    value={sourceCode}
+                    onChange={(e) => setSourceCode(e.target.value)}
+                    className="glass-input w-full font-mono text-xs leading-relaxed text-slate-200"
+                    placeholder="# Write or paste Python workload script to execute in server sandbox..."
+                  />
+                  <span className="text-[10px] text-slate-500 font-mono block mt-1">
+                    The server executes this script inside an isolated sandbox directory (`storage/runs/cro_worker_*`).
+                  </span>
+                </div>
+              ) : (
+                <textarea
+                  rows={3}
+                  value={command}
+                  onChange={(e) => setCommand(e.target.value)}
+                  className="glass-input w-full font-mono text-xs"
+                  placeholder="python3 -c '...'"
+                />
+              )}
             </div>
           )}
 

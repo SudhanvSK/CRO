@@ -227,7 +227,19 @@ class WorkerSupervisor:
 
         wall_ms = int((time.time() - start_time) * 1000)
 
-        # Step 8: Update Attempt row
+        # Step 8: Update Attempt row and write output logs
+        try:
+            stdout_file = work_dir / "stdout.txt"
+            stderr_file = work_dir / "stderr.txt"
+            with open(stdout_file, "w", encoding="utf-8") as f:
+                f.write(stdout_text or "")
+            with open(stderr_file, "w", encoding="utf-8") as f:
+                f.write(stderr_text or "")
+            attempt.stdout_path = str(stdout_file.resolve())
+            attempt.stderr_path = str(stderr_file.resolve())
+        except Exception as log_err:
+            logger.warning(f"Failed to write attempt output files for job {job_id}: {log_err}")
+
         attempt.ended_at = datetime.now(timezone.utc)
         attempt.end_reason = end_reason.value
         attempt.verdict = verdict.value

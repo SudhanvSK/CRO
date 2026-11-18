@@ -60,6 +60,8 @@ export interface AttemptDetail {
   ended_at?: string | null;
   verdict?: string | null;
   end_reason?: string | null;
+  stdout?: string | null;
+  stderr?: string | null;
   test_results: TestCaseResult[];
 }
 

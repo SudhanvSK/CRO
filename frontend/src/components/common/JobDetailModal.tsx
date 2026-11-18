@@ -232,6 +232,28 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({ jobId, onClose }
                             </table>
                           </div>
                         )}
+
+                        {att.stdout && (
+                          <div className="mt-3">
+                            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                              Sandbox Console Output (stdout)
+                            </span>
+                            <pre className="p-3 rounded-lg bg-black/60 border border-white/10 font-mono text-[11px] text-emerald-400 max-h-56 overflow-y-auto whitespace-pre-wrap leading-relaxed">
+                              {att.stdout}
+                            </pre>
+                          </div>
+                        )}
+
+                        {att.stderr && (
+                          <div className="mt-3">
+                            <span className="text-[10px] uppercase font-bold text-rose-400 block mb-1">
+                              Sandbox Errors (stderr)
+                            </span>
+                            <pre className="p-3 rounded-lg bg-rose-950/30 border border-rose-500/20 font-mono text-[11px] text-rose-300 max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed">
+                              {att.stderr}
+                            </pre>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

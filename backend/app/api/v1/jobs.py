@@ -81,6 +81,8 @@ class AttemptDetailItem(BaseModel):
     ended_at: Optional[datetime] = None
     verdict: Optional[str] = None
     end_reason: Optional[str] = None
+    stdout: Optional[str] = None
+    stderr: Optional[str] = None
     test_results: List[TestCaseResultItem] = []
 
 class JobDetailResponse(BaseModel):
@@ -260,6 +262,22 @@ def get_job_detail(
             )
             for r in results
         ]
+        # Read captured stdout/stderr if available
+        stdout_content = None
+        stderr_content = None
+        if att.stdout_path and os.path.exists(att.stdout_path):
+            try:
+                with open(att.stdout_path, "r", encoding="utf-8", errors="replace") as f:
+                    stdout_content = f.read(32768) # Read up to 32KB
+            except Exception:
+                pass
+        if att.stderr_path and os.path.exists(att.stderr_path):
+            try:
+                with open(att.stderr_path, "r", encoding="utf-8", errors="replace") as f:
+                    stderr_content = f.read(32768)
+            except Exception:
+                pass
+
         attempt_items.append(
             AttemptDetailItem(
                 attempt_no=att.attempt_no,
@@ -267,6 +285,8 @@ def get_job_detail(
                 ended_at=att.ended_at,
                 verdict=att.verdict,
                 end_reason=att.end_reason,
+                stdout=stdout_content,
+                stderr=stderr_content,
                 test_results=result_items
             )
         )
