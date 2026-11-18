@@ -34,7 +34,7 @@ class JobSubmitRequest(BaseModel):
     cpu_milli: int = Field(..., ge=100, le=32000, example=1000)
     ram_mib: int = Field(..., ge=64, le=131072, example=512)
     vram_mib: int = Field(0, ge=0, le=16384, example=0)
-    time_limit_s: int = Field(..., ge=1, le=600, example=5)
+    time_limit_s: int = Field(..., ge=1, le=1800, example=5)
     source_code: Optional[str] = Field(None, example="#include <stdio.h>\nint main() { int a, b; if (scanf(\"%d %d\", &a, &b) == 2) printf(\"%d\\n\", a + b); return 0; }")
     command: Optional[str] = Field(None, example="python3 -c 'print(\"Executing compute task\")'")
 

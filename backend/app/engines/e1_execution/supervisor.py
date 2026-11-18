@@ -164,56 +164,67 @@ class WorkerSupervisor:
                     container_name=sandbox_name
                 )
 
-                # Process group isolation to prevent fork bombs & orphan child processes
-                popen_kwargs: Dict[str, Any] = {
-                    "stdout": subprocess.PIPE,
-                    "stderr": subprocess.PIPE,
-                    "text": True,
-                    "cwd": str(work_dir),
-                    "env": env
-                }
-                if sys.platform != "win32":
-                    popen_kwargs["start_new_session"] = True
+                # Setup sandbox directory and output log files
+                stdout_file = work_dir / "stdout.txt"
+                stderr_file = work_dir / "stderr.txt"
 
-                proc = subprocess.Popen(sandboxed_cmd, **popen_kwargs)
-                stop_manager.register_process(
-                    job_id=job_id,
-                    process=proc,
-                    container_name=sandbox_name,
-                    cgroup_path=cgroup_path
-                )
+                # Direct streaming to disk files prevents pipe buffer deadlocks and captures logs in real time
+                with open(stdout_file, "w", encoding="utf-8") as out_f, open(stderr_file, "w", encoding="utf-8") as err_f:
+                    popen_kwargs: Dict[str, Any] = {
+                        "stdout": out_f,
+                        "stderr": err_f,
+                        "cwd": str(work_dir),
+                        "env": env
+                    }
+                    if sys.platform != "win32":
+                        popen_kwargs["start_new_session"] = True
 
-                # Track process with heartbeats and timeout
-                deadline = start_time + float(limits.time_limit_s)
-                last_beat = start_time
+                    proc = subprocess.Popen(sandboxed_cmd, **popen_kwargs)
+                    stop_manager.register_process(
+                        job_id=job_id,
+                        process=proc,
+                        container_name=sandbox_name,
+                        cgroup_path=cgroup_path
+                    )
 
-                while proc.poll() is None:
-                    now = time.time()
-                    # Emit heartbeats every 2s
-                    if now - last_beat >= settings.HEARTBEAT_INTERVAL_SECONDS:
-                        heartbeat_service.record_heartbeat(session, attempt.attempt_id)
-                        last_beat = now
+                    # Track process with heartbeats and timeout
+                    deadline = start_time + float(limits.time_limit_s)
+                    last_beat = start_time
 
-                    # Wall-clock timeout check
-                    if now > deadline:
-                        logger.warning(f"Job {job_id} exceeded declared time limit of {limits.time_limit_s}s. Enforcing timeout.")
-                        stop_manager.stop_and_confirm(job_id)
-                        end_reason = TerminationReason.TIMEOUT
-                        verdict = VerdictType.TIME_LIMIT_EXCEEDED
-                        exit_code = 124
-                        break
+                    while proc.poll() is None:
+                        now = time.time()
+                        # Emit heartbeats every 2s
+                        if now - last_beat >= settings.HEARTBEAT_INTERVAL_SECONDS:
+                            heartbeat_service.record_heartbeat(session, attempt.attempt_id)
+                            last_beat = now
 
-                    time.sleep(0.1)
+                        # Wall-clock timeout check (Colab anti-starvation / deadlock guard)
+                        if now > deadline:
+                            logger.warning(f"Job {job_id} exceeded declared time limit of {limits.time_limit_s}s. Enforcing timeout.")
+                            stop_manager.stop_and_confirm(job_id)
+                            end_reason = TerminationReason.TIMEOUT
+                            verdict = VerdictType.TIME_LIMIT_EXCEEDED
+                            exit_code = 124
+                            break
 
-                if end_reason != TerminationReason.TIMEOUT:
-                    out, err = proc.communicate()
-                    stdout_text = out
-                    stderr_text = err
-                    exit_code = proc.returncode
+                        time.sleep(0.1)
 
-                    if exit_code != 0:
-                        end_reason = TerminationReason.ERROR
-                        verdict = VerdictType.RUNTIME_ERROR
+                    if end_reason != TerminationReason.TIMEOUT:
+                        exit_code = proc.returncode
+                        if exit_code != 0:
+                            end_reason = TerminationReason.ERROR
+                            verdict = VerdictType.RUNTIME_ERROR
+
+                # Read output files safely after process exits or terminates
+                try:
+                    if stdout_file.exists():
+                        with open(stdout_file, "r", encoding="utf-8", errors="replace") as f:
+                            stdout_text = f.read()
+                    if stderr_file.exists():
+                        with open(stderr_file, "r", encoding="utf-8", errors="replace") as f:
+                            stderr_text = f.read()
+                except Exception as read_err:
+                    logger.warning(f"Failed to read output logs: {read_err}")
 
         except Exception as e:
             logger.error(f"Execution error for job {job_id}: {e}", exc_info=True)
