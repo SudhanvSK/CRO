@@ -9,6 +9,7 @@ import { LiveMonitorPage } from './pages/monitoring/LiveMonitorPage';
 import { FacultyDashboard } from './pages/faculty/FacultyDashboard';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { RecoveryLogPage } from './pages/monitoring/RecoveryLogPage';
+import { CodeArenaPage } from './pages/playground/CodeArenaPage';
 import { SubmitWorkloadModal } from './components/common/SubmitWorkloadModal';
 import { LiveTicker } from './components/common/LiveTicker';
 
@@ -18,6 +19,12 @@ export const App: React.FC = () => {
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [initializing, setInitializing] = useState(true);
 
+  const getDefaultTab = (role: string) => {
+    if (role === 'student') return 'arena';
+    if (role === 'faculty') return 'faculty';
+    return 'admin';
+  };
+
   useEffect(() => {
     // Check existing stored session
     const token = localStorage.getItem('cro_token');
@@ -26,6 +33,7 @@ export const App: React.FC = () => {
       api.getMe()
         .then((user) => {
           setCurrentUser(user);
+          setActiveTab(getDefaultTab(user.role));
           wsService.connect();
         })
         .catch(() => {
@@ -43,7 +51,7 @@ export const App: React.FC = () => {
   const handleLoginSuccess = (user: User, token: string) => {
     api.setToken(token);
     setCurrentUser(user);
-    setActiveTab('jobs');
+    setActiveTab(getDefaultTab(user.role));
     wsService.connect();
   };
 
@@ -83,6 +91,7 @@ export const App: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-6 md:p-8">
+        {activeTab === 'arena' && <CodeArenaPage />}
         {activeTab === 'jobs' && <StudentDashboard user={currentUser} />}
         {activeTab === 'monitor' && <LiveMonitorPage />}
         {activeTab === 'faculty' && <FacultyDashboard />}

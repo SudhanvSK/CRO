@@ -211,31 +211,51 @@ html.light h5 {
   color: #0F172A !important;
 }
 
-/* Force high-contrast text for all slate text classes in light mode */
+/* High-contrast text for body text in light mode (only outside dark terminal/code blocks) */
 html.light .text-slate-100,
-html.light .text-slate-200,
-html.light .text-white {
-  color: #0F172A !important;
+html.light .text-slate-200 {
+  color: #0F172A;
 }
 
 html.light .text-slate-300 {
-  color: #1E293B !important;
+  color: #1E293B;
 }
 
 html.light .text-slate-400 {
-  color: #334155 !important;
+  color: #334155;
 }
 
 html.light .text-slate-500 {
-  color: #475569 !important;
+  color: #475569;
 }
 
-/* Primary and Danger buttons must keep crisp white text */
-html.light .tactile-btn-primary,
-html.light .tactile-btn-primary *,
-html.light .tactile-btn-danger,
-html.light .tactile-btn-danger * {
+/* White text classes and badges MUST retain crisp white text on colored backgrounds */
+.text-white,
+html.light .text-white,
+.badge-solid,
+.tactile-btn-primary,
+.tactile-btn-danger {
   color: #FFFFFF !important;
+}
+
+/* Terminal and Code Editor blocks always remain crisp dark theme with bright text */
+.dark-console,
+.terminal-block,
+.code-editor,
+html.light .dark-console,
+html.light .terminal-block,
+html.light .code-editor {
+  background-color: #0B0F19 !important;
+  color: #F8FAFC !important;
+}
+
+.dark-console *,
+.terminal-block *,
+.code-editor *,
+html.light .dark-console *,
+html.light .terminal-block *,
+html.light .code-editor * {
+  color: inherit;
 }
 
 /* High contrast glass cards in light mode */

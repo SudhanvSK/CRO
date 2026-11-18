@@ -37,6 +37,8 @@ class JobSubmitRequest(BaseModel):
     time_limit_s: int = Field(..., ge=1, le=1800, example=5)
     source_code: Optional[str] = Field(None, example="#include <stdio.h>\nint main() { int a, b; if (scanf(\"%d %d\", &a, &b) == 2) printf(\"%d\\n\", a + b); return 0; }")
     command: Optional[str] = Field(None, example="python3 -c 'print(\"Executing compute task\")'")
+    custom_input: Optional[str] = Field(None, description="Custom stdin input for LeetCode-style code runner")
+    client_ip: Optional[str] = Field(None, description="Client laptop LAN IP address")
 
 class JobSubmitResponse(BaseModel):
     job_id: int
@@ -106,7 +108,21 @@ def submit_job(
     current_user: SessionUser = Depends(get_current_user)
 ):
     """Submits a workload request into the orchestration pipeline"""
-    client_ip = request.client.host if request.client else "127.0.0.1"
+    # Extract real client IP (supports direct TCP connection, Vite reverse proxy X-Forwarded-For, or client payload)
+    client_ip = req.client_ip
+    if not client_ip:
+        xfwd = request.headers.get("x-forwarded-for")
+        if xfwd:
+            client_ip = xfwd.split(",")[0].strip()
+    if not client_ip:
+        xreal = request.headers.get("x-real-ip")
+        if xreal:
+            client_ip = xreal.strip()
+    if not client_ip and request.client and request.client.host:
+        client_ip = request.client.host
+    if not client_ip:
+        client_ip = "127.0.0.1"
+
     # If source code provided, save to disk payload
     payload_path = None
     if req.source_code:
@@ -118,6 +134,13 @@ def submit_job(
         with open(code_file, "w", encoding="utf-8") as f:
             f.write(req.source_code)
         payload_path = str(code_file.resolve())
+
+        # If custom stdin input is provided, save alongside code file
+        if req.custom_input is not None:
+            stdin_file = code_file.with_name(f"{code_file.stem}_stdin.txt")
+            with open(stdin_file, "w", encoding="utf-8") as f:
+                f.write(req.custom_input)
+
     elif req.command:
         payload_dir = settings.STORAGE_BASE_DIR / "submissions" / current_user.user_id
         payload_dir.mkdir(parents=True, exist_ok=True)
@@ -129,6 +152,11 @@ def submit_job(
         with open(script_file, "w", encoding="utf-8") as f:
             f.write(cmd_text + "\n")
         payload_path = str(script_file.resolve())
+
+        if req.custom_input is not None:
+            stdin_file = script_file.with_name(f"{script_file.stem}_stdin.txt")
+            with open(stdin_file, "w", encoding="utf-8") as f:
+                f.write(req.custom_input)
 
     sub = WorkloadSubmission(
         workload_type=req.workload_type,

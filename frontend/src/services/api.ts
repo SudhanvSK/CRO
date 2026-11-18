@@ -118,6 +118,8 @@ class ApiService {
     time_limit_s: number;
     source_code?: string;
     command?: string;
+    custom_input?: string;
+    client_ip?: string;
   }): Promise<{ job_id: number; state: string; need_class: number; submitted_at: string }> {
     return this.request('/jobs', {
       method: 'POST',

@@ -14,7 +14,8 @@ import {
   WifiOff,
   Sun,
   Moon,
-  Server
+  Server,
+  Code2
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -78,12 +79,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   const navItems = [
-    { id: 'jobs', label: 'My Jobs', icon: <Layers className="w-4 h-4" />, roles: ['student', 'faculty', 'admin'] },
+    { id: 'arena', label: 'Code Arena', icon: <Code2 className="w-4 h-4 text-cyan-400" />, roles: ['student', 'faculty', 'admin'] },
+    { id: 'jobs', label: user.role === 'student' ? 'My Submissions' : 'All Submissions', icon: <Layers className="w-4 h-4" />, roles: ['student', 'faculty', 'admin'] },
     { id: 'submit', label: 'Submit Workload', icon: <PlusCircle className="w-4 h-4" />, roles: ['student', 'faculty', 'admin'] },
-    { id: 'monitor', label: 'Live Monitor', icon: <Activity className="w-4 h-4" />, roles: ['student', 'faculty', 'admin'] },
     { id: 'faculty', label: 'Faculty Labs', icon: <FileCode className="w-4 h-4" />, roles: ['faculty', 'admin'] },
     { id: 'admin', label: 'Admin Console', icon: <Shield className="w-4 h-4" />, roles: ['admin'] },
-    { id: 'recovery', label: 'Recovery Log', icon: <LifeBuoy className="w-4 h-4" />, roles: ['admin', 'faculty'] },
+    { id: 'monitor', label: 'Live Monitor', icon: <Activity className="w-4 h-4" />, roles: ['faculty', 'admin'] },
+    { id: 'recovery', label: 'Recovery Log', icon: <LifeBuoy className="w-4 h-4" />, roles: ['admin'] },
   ];
 
   const visibleNav = navItems.filter((item) => item.roles.includes(user.role));

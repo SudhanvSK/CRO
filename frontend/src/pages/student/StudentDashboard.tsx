@@ -84,11 +84,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
       {/* Top Banner & Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
+          <h1 className="text-xl font-bold text-slate-100 dark:text-slate-100 text-slate-900 flex items-center gap-2">
             <Layers className="w-5 h-5 text-sky-400" />
-            {user.role === 'student' ? 'My Computing Workloads' : 'Platform Workload Overview'}
+            {user.role === 'student' ? 'My Computing Submissions' : 'Platform Workload Overview'}
           </h1>
-          <p className="text-xs text-slate-400 font-mono mt-0.5">
+          <p className="text-xs text-slate-400 dark:text-slate-400 text-slate-600 font-mono mt-0.5">
             Real-time status tracking across E1 execution, E2 scheduler, E3 capacity, and E4 telemetry
           </p>
         </div>
@@ -113,30 +113,30 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
 
       {/* KPI Stats Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <div className="glass-card p-4 border border-white/5">
-          <span className="text-[11px] font-semibold text-slate-400 block mb-1">Total Jobs</span>
-          <span className="text-2xl font-bold font-mono text-slate-100">{totalCount}</span>
+        <div className="glass-card p-4 border border-white/5 dark:border-white/5 border-slate-200">
+          <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-400 text-slate-600 block mb-1">Total Jobs</span>
+          <span className="text-2xl font-bold font-mono text-slate-100 dark:text-slate-100 text-slate-900">{totalCount}</span>
         </div>
         <div className="glass-card p-4 border border-amber-500/20 bg-amber-500/5">
-          <span className="text-[11px] font-semibold text-amber-300 block mb-1">Queued / Admitted</span>
-          <span className="text-2xl font-bold font-mono text-amber-400">{queuedCount}</span>
+          <span className="text-[11px] font-semibold text-amber-300 dark:text-amber-300 text-amber-800 block mb-1">Queued / Admitted</span>
+          <span className="text-2xl font-bold font-mono text-amber-400 dark:text-amber-400 text-amber-700">{queuedCount}</span>
         </div>
         <div className="glass-card p-4 border border-sky-500/20 bg-sky-500/5">
-          <span className="text-[11px] font-semibold text-sky-300 block mb-1">Running</span>
-          <span className="text-2xl font-bold font-mono text-sky-400">{runningCount}</span>
+          <span className="text-[11px] font-semibold text-sky-300 dark:text-sky-300 text-sky-800 block mb-1">Running</span>
+          <span className="text-2xl font-bold font-mono text-sky-400 dark:text-sky-400 text-sky-700">{runningCount}</span>
         </div>
         <div className="glass-card p-4 border border-emerald-500/20 bg-emerald-500/5">
-          <span className="text-[11px] font-semibold text-emerald-300 block mb-1">Completed</span>
-          <span className="text-2xl font-bold font-mono text-emerald-400">{completedCount}</span>
+          <span className="text-[11px] font-semibold text-emerald-300 dark:text-emerald-300 text-emerald-800 block mb-1">Completed</span>
+          <span className="text-2xl font-bold font-mono text-emerald-400 dark:text-emerald-400 text-emerald-700">{completedCount}</span>
         </div>
         <div className="glass-card p-4 border border-rose-500/20 bg-rose-500/5">
-          <span className="text-[11px] font-semibold text-rose-300 block mb-1">Failed</span>
-          <span className="text-2xl font-bold font-mono text-rose-400">{failedCount}</span>
+          <span className="text-[11px] font-semibold text-rose-300 dark:text-rose-300 text-rose-800 block mb-1">Failed</span>
+          <span className="text-2xl font-bold font-mono text-rose-400 dark:text-rose-400 text-rose-700">{failedCount}</span>
         </div>
       </div>
 
       {/* Filters Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3 glass-card border border-white/5">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3 glass-card border border-white/5 dark:border-white/5 border-slate-200">
         <div className="flex items-center gap-1.5 overflow-x-auto">
           {['all', 'queued', 'running', 'completed', 'failed', 'cancelled', 'released'].map((s) => (
             <button
@@ -144,25 +144,25 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
               onClick={() => setStateFilter(s)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-all ${
                 stateFilter === s
-                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+                  ? 'bg-sky-500/20 text-sky-300 dark:text-sky-300 text-sky-800 border border-sky-500/30 font-bold'
+                  : 'text-slate-400 dark:text-slate-400 text-slate-600 hover:text-slate-200 dark:hover:text-slate-200 hover:text-slate-900 hover:bg-white/5'
               }`}
             >
               {s}
             </button>
           ))}
         </div>
-        <span className="text-xs text-slate-400 font-mono">
+        <span className="text-xs text-slate-400 dark:text-slate-400 text-slate-600 font-mono">
           Showing {jobs.length} workloads
         </span>
       </div>
 
       {/* Workload Table */}
-      <div className="glass-card overflow-hidden border border-white/10 shadow-xl">
+      <div className="glass-card overflow-hidden border border-white/10 dark:border-white/10 border-slate-200 shadow-xl">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-white/10 bg-slate-900/60 text-slate-400 font-semibold tracking-wider uppercase text-[11px]">
+              <tr className="border-b border-white/10 dark:border-white/10 border-slate-200 bg-slate-900/60 dark:bg-slate-900/60 bg-slate-100 text-slate-400 dark:text-slate-400 text-slate-700 font-semibold tracking-wider uppercase text-[11px]">
                 <th className="py-3.5 px-4">Job ID</th>
                 <th className="py-3.5 px-4">Category</th>
                 <th className="py-3.5 px-4">User</th>
@@ -174,7 +174,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                 <th className="py-3.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/5 font-mono">
+            <tbody className="divide-y divide-white/5 dark:divide-white/5 divide-slate-200 font-mono">
               {loading ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-400">
@@ -189,25 +189,25 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                 </tr>
               ) : (
                 jobs.map((j) => (
-                  <tr key={j.job_id} className="hover:bg-white/5 transition-colors group">
-                    <td className="py-3 px-4 font-bold text-slate-200">#{j.job_id}</td>
-                    <td className="py-3 px-4 text-slate-300 font-sans font-medium">{j.type_code}</td>
+                  <tr key={j.job_id} className="hover:bg-white/5 dark:hover:bg-white/5 hover:bg-slate-100/80 transition-colors group">
+                    <td className="py-3 px-4 font-bold text-slate-200 dark:text-slate-200 text-slate-800">#{j.job_id}</td>
+                    <td className="py-3 px-4 text-slate-300 dark:text-slate-300 text-slate-700 font-sans font-medium">{j.type_code}</td>
                     <td className="py-3 px-4">
-                      <span className="text-slate-300 block">{j.user_id}</span>
-                      <span className="text-[10px] text-slate-500 font-mono block">IP: {j.client_ip || '127.0.0.1'}</span>
+                      <span className="text-slate-300 dark:text-slate-300 text-slate-800 font-medium block">{j.user_id}</span>
+                      <span className="text-[10px] text-cyan-400 dark:text-cyan-600 font-mono block">IP: {j.client_ip || '127.0.0.1'}</span>
                     </td>
                     <td className="py-3 px-4">
                       <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                         j.need_class === 1
-                          ? 'bg-rose-500/10 text-rose-300 border border-rose-500/20'
+                          ? 'bg-rose-500/10 text-rose-300 dark:text-rose-300 text-rose-700 border border-rose-500/20'
                           : j.need_class === 2
-                          ? 'bg-amber-500/10 text-amber-300 border border-amber-500/20'
-                          : 'bg-slate-700/30 text-slate-300'
+                          ? 'bg-amber-500/10 text-amber-300 dark:text-amber-300 text-amber-700 border border-amber-500/20'
+                          : 'bg-slate-700/30 dark:bg-slate-200 text-slate-300 dark:text-slate-700'
                       }`}>
                         Class {j.need_class}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-slate-300">
+                    <td className="py-3 px-4 text-slate-300 dark:text-slate-300 text-slate-700">
                       {j.cpu_milli}m / {j.ram_mib}M {j.vram_mib > 0 ? `/ ${j.vram_mib}M GPU` : ''}
                     </td>
                     <td className="py-3 px-4">
@@ -215,14 +215,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                     </td>
                     <td className="py-3 px-4">
                       {j.verdict ? (
-                        <span className={j.verdict === 'Accepted' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                        <span className={j.verdict === 'Accepted' ? 'text-emerald-400 dark:text-emerald-600 font-bold' : 'text-rose-400 dark:text-rose-600 font-bold'}>
                           {j.verdict}
                         </span>
                       ) : (
                         <span className="text-slate-500">-</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-slate-400 text-[11px]">
+                    <td className="py-3 px-4 text-slate-400 dark:text-slate-400 text-slate-500 text-[11px]">
                       {new Date(j.submitted_at).toLocaleTimeString()}
                     </td>
                     <td className="py-3 px-4 text-right">

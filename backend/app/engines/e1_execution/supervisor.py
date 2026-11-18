@@ -142,9 +142,23 @@ class WorkerSupervisor:
                         end_reason = TerminationReason.ERROR
 
             else:
-                # General Workload Execution (CPU/RAM/GPU/mixed script)
+                # General Workload / LeetCode Custom Input Execution (CPU/RAM/GPU/mixed script or C program)
+                compile_failed = False
                 if full_payload.exists():
-                    cmd = [sys.executable, str(full_payload)]
+                    if full_payload.suffix == ".c":
+                        binary_path = work_dir / "solution_bin"
+                        compile_ok, comp_log = code_evaluator.compile_source(full_payload, binary_path)
+                        if not compile_ok:
+                            end_reason = TerminationReason.ERROR
+                            verdict = VerdictType.COMPILATION_ERROR
+                            stderr_text = comp_log
+                            exit_code = 1
+                            compile_failed = True
+                        else:
+                            candidate_bin = binary_path if binary_path.exists() else (binary_path.with_suffix(".exe") if binary_path.with_suffix(".exe").exists() else binary_path)
+                            cmd = [str(candidate_bin)]
+                    else:
+                        cmd = [sys.executable, str(full_payload)]
                 elif payload_path and ("import " in payload_path or "sleep" in payload_path or "print" in payload_path):
                     script_file = work_dir / "workload_script.py"
                     with open(script_file, "w", encoding="utf-8") as f:
@@ -154,77 +168,93 @@ class WorkerSupervisor:
                     # Synthetic workload simulation
                     cmd = [sys.executable, "-c", "import time; time.sleep(0.5); print('Workload completed')"]
 
-                from app.engines.e1_execution.sandbox_runner import sandbox_runner
+                if not compile_failed:
+                    from app.engines.e1_execution.sandbox_runner import sandbox_runner
 
-                # Build sandboxed command with container / cgroups v2 / process group limits
-                sandboxed_cmd, env, cgroup_path = sandbox_runner.build_command(
-                    command=cmd,
-                    limits=limits,
-                    work_dir=work_dir,
-                    container_name=sandbox_name
-                )
-
-                # Setup sandbox directory and output log files
-                stdout_file = work_dir / "stdout.txt"
-                stderr_file = work_dir / "stderr.txt"
-
-                # Direct streaming to disk files prevents pipe buffer deadlocks and captures logs in real time
-                with open(stdout_file, "w", encoding="utf-8") as out_f, open(stderr_file, "w", encoding="utf-8") as err_f:
-                    popen_kwargs: Dict[str, Any] = {
-                        "stdout": out_f,
-                        "stderr": err_f,
-                        "cwd": str(work_dir),
-                        "env": env
-                    }
-                    if sys.platform != "win32":
-                        popen_kwargs["start_new_session"] = True
-
-                    proc = subprocess.Popen(sandboxed_cmd, **popen_kwargs)
-                    stop_manager.register_process(
-                        job_id=job_id,
-                        process=proc,
-                        container_name=sandbox_name,
-                        cgroup_path=cgroup_path
+                    # Build sandboxed command with container / cgroups v2 / process group limits
+                    sandboxed_cmd, env, cgroup_path = sandbox_runner.build_command(
+                        command=cmd,
+                        limits=limits,
+                        work_dir=work_dir,
+                        container_name=sandbox_name
                     )
 
-                    # Track process with heartbeats and timeout
-                    deadline = start_time + float(limits.time_limit_s)
-                    last_beat = start_time
+                    # Setup sandbox directory and output log files
+                    stdout_file = work_dir / "stdout.txt"
+                    stderr_file = work_dir / "stderr.txt"
 
-                    while proc.poll() is None:
-                        now = time.time()
-                        # Emit heartbeats every 2s
-                        if now - last_beat >= settings.HEARTBEAT_INTERVAL_SECONDS:
-                            heartbeat_service.record_heartbeat(session, attempt.attempt_id)
-                            last_beat = now
+                    # Check for custom stdin input file
+                    stdin_payload_file = full_payload.with_name(f"{full_payload.stem}_stdin.txt")
+                    in_f = None
+                    if stdin_payload_file.exists():
+                        in_f = open(stdin_payload_file, "r", encoding="utf-8", errors="replace")
 
-                        # Wall-clock timeout check (Colab anti-starvation / deadlock guard)
-                        if now > deadline:
-                            logger.warning(f"Job {job_id} exceeded declared time limit of {limits.time_limit_s}s. Enforcing timeout.")
-                            stop_manager.stop_and_confirm(job_id)
-                            end_reason = TerminationReason.TIMEOUT
-                            verdict = VerdictType.TIME_LIMIT_EXCEEDED
-                            exit_code = 124
-                            break
+                    try:
+                        # Direct streaming to disk files prevents pipe buffer deadlocks and captures logs in real time
+                        with open(stdout_file, "w", encoding="utf-8") as out_f, open(stderr_file, "w", encoding="utf-8") as err_f:
+                            popen_kwargs: Dict[str, Any] = {
+                                "stdout": out_f,
+                                "stderr": err_f,
+                                "cwd": str(work_dir),
+                                "env": env
+                            }
+                            if in_f:
+                                popen_kwargs["stdin"] = in_f
+                            if sys.platform != "win32":
+                                popen_kwargs["start_new_session"] = True
 
-                        time.sleep(0.1)
+                            proc = subprocess.Popen(sandboxed_cmd, **popen_kwargs)
+                            stop_manager.register_process(
+                                job_id=job_id,
+                                process=proc,
+                                container_name=sandbox_name,
+                                cgroup_path=cgroup_path
+                            )
 
-                    if end_reason != TerminationReason.TIMEOUT:
-                        exit_code = proc.returncode
-                        if exit_code != 0:
-                            end_reason = TerminationReason.ERROR
-                            verdict = VerdictType.RUNTIME_ERROR
+                            # Track process with heartbeats and timeout
+                            deadline = start_time + float(limits.time_limit_s)
+                            last_beat = start_time
 
-                # Read output files safely after process exits or terminates
-                try:
-                    if stdout_file.exists():
-                        with open(stdout_file, "r", encoding="utf-8", errors="replace") as f:
-                            stdout_text = f.read()
-                    if stderr_file.exists():
-                        with open(stderr_file, "r", encoding="utf-8", errors="replace") as f:
-                            stderr_text = f.read()
-                except Exception as read_err:
-                    logger.warning(f"Failed to read output logs: {read_err}")
+                            while proc.poll() is None:
+                                now = time.time()
+                                # Emit heartbeats every 2s
+                                if now - last_beat >= settings.HEARTBEAT_INTERVAL_SECONDS:
+                                    heartbeat_service.record_heartbeat(session, attempt.attempt_id)
+                                    last_beat = now
+
+                                # Wall-clock timeout check (Colab anti-starvation / deadlock guard)
+                                if now > deadline:
+                                    logger.warning(f"Job {job_id} exceeded declared time limit of {limits.time_limit_s}s. Enforcing timeout.")
+                                    stop_manager.stop_and_confirm(job_id)
+                                    end_reason = TerminationReason.TIMEOUT
+                                    verdict = VerdictType.TIME_LIMIT_EXCEEDED
+                                    exit_code = 124
+                                    break
+
+                                time.sleep(0.1)
+
+                            if end_reason != TerminationReason.TIMEOUT:
+                                exit_code = proc.returncode
+                                if exit_code != 0:
+                                    end_reason = TerminationReason.ERROR
+                                    verdict = VerdictType.RUNTIME_ERROR
+
+                        # Read output files safely after process exits or terminates
+                        try:
+                            if stdout_file.exists():
+                                with open(stdout_file, "r", encoding="utf-8", errors="replace") as f:
+                                    stdout_text = f.read()
+                            if stderr_file.exists():
+                                with open(stderr_file, "r", encoding="utf-8", errors="replace") as f:
+                                    stderr_text = f.read()
+                        except Exception as read_err:
+                            logger.warning(f"Failed to read output logs: {read_err}")
+                    finally:
+                        if in_f:
+                            try:
+                                in_f.close()
+                            except Exception:
+                                pass
 
         except Exception as e:
             logger.error(f"Execution error for job {job_id}: {e}", exc_info=True)

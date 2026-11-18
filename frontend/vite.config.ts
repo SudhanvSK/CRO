@@ -10,10 +10,12 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
+        xfwd: true,
       },
       '/ws': {
         target: 'ws://localhost:8000',
         ws: true,
+        xfwd: true,
       },
     },
   },

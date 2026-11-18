@@ -20,8 +20,25 @@ import urllib.parse
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
+def get_client_ip() -> str:
+    try:
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
 def make_request(url: str, method: str = "GET", data: dict = None, token: str = None) -> dict:
-    headers = {"Content-Type": "application/json"}
+    local_ip = get_client_ip()
+    headers = {
+        "Content-Type": "application/json",
+        "X-Forwarded-For": local_ip,
+        "X-Real-IP": local_ip,
+        "X-Client-IP": local_ip
+    }
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
@@ -116,7 +133,8 @@ class CROClient:
             "cpu_milli": cpu_milli,
             "ram_mib": ram_mib,
             "vram_mib": vram_mib,
-            "time_limit_s": time_limit_s
+            "time_limit_s": time_limit_s,
+            "client_ip": get_client_ip()
         }
 
         if source_code:

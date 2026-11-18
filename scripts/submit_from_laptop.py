@@ -89,8 +89,26 @@ print("Status               : ACCEPTED / COMPLETED")
 print("=" * 65)
 """
 
+def get_client_ip() -> str:
+    """Auto-detects the client laptop's active LAN IP on the local Wi-Fi network"""
+    try:
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
 def http_json(url: str, method: str = "GET", data: dict = None, token: str = None) -> dict:
-    headers = {"Content-Type": "application/json"}
+    local_ip = get_client_ip()
+    headers = {
+        "Content-Type": "application/json",
+        "X-Forwarded-For": local_ip,
+        "X-Real-IP": local_ip,
+        "X-Client-IP": local_ip
+    }
     if token:
         headers["Authorization"] = f"Bearer {token}"
     body = json.dumps(data).encode("utf-8") if data is not None else None
@@ -179,7 +197,8 @@ def main():
         "ram_mib": args.ram,
         "vram_mib": args.vram,
         "time_limit_s": args.time_limit,
-        "source_code": code_payload
+        "source_code": code_payload,
+        "client_ip": get_client_ip()
     }
 
     sub_resp = http_json(f"{base_url}/api/jobs", method="POST", data=submit_payload, token=token)
