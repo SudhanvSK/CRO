@@ -88,8 +88,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
             <Layers className="w-5 h-5 text-sky-400" />
             {user.role === 'student' ? 'My Computing Submissions' : 'Platform Workload Overview'}
           </h1>
-          <p className="text-xs text-slate-400 dark:text-slate-400 text-slate-600 font-mono mt-0.5">
-            Real-time status tracking across E1 execution, E2 scheduler, E3 capacity, and E4 telemetry
+          <p className="text-xs text-slate-400 dark:text-slate-400 text-slate-600 mt-0.5">
+            Real-time status tracking and lifecycle monitoring for computing workloads
           </p>
         </div>
 

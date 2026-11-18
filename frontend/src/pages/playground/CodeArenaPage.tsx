@@ -8,7 +8,6 @@ import {
   AlertTriangle,
   Clock,
   Terminal,
-  Cpu,
   Code2,
   Copy,
   Check,
@@ -18,11 +17,12 @@ import {
   Zap,
   Sun,
   Moon,
-  HelpCircle
+  Sparkles,
+  Server
 } from 'lucide-react';
 
 // =====================================================================
-// ROBUST STARTER TEMPLATES WITH EDGE-CASE INPUT HANDLING (0, 1, 2 Inputs)
+// ROBUST STARTER TEMPLATES WITH EDGE-CASE & COLAB COMPUTE HANDLING
 // =====================================================================
 
 const TEMPLATE_PYTHON = `# Python 3 - LeetCode Style Runner
@@ -56,6 +56,79 @@ def main():
 
 if __name__ == '__main__':
     main()
+`;
+
+const TEMPLATE_COLAB = `# Google Colab Hardware & PyTorch Compute Engine
+# Autonomous execution in isolated sandbox (no test cases needed)
+import sys, time, os
+
+print("=" * 65)
+print("==> [CRO SANDBOX] GOOGLE COLAB COMPUTE WORKLOAD ENGINE")
+print("=" * 65)
+
+# 1. Hardware & Environment Inspection
+print(f"[Runtime] Python: {sys.version.split()[0]} | Platform: {sys.platform}")
+
+has_torch = False
+has_cuda = False
+device_name = "Host CPU (Multi-threaded)"
+try:
+    import torch
+    has_torch = True
+    has_cuda = torch.cuda.is_available()
+    device = torch.device("cuda" if has_cuda else "cpu")
+    if has_cuda:
+        device_name = f"NVIDIA GPU: {torch.cuda.get_device_name(0)}"
+    print(f"[PyTorch] Version: {torch.__version__} | Target Device: {device} ({device_name})")
+except Exception as e:
+    print(f"[PyTorch] Fallback ({e}), utilizing standard NumPy/Math engine")
+
+# 2. Activity / Workload Classes Specification (UCI HAR Standard)
+CLASSES = ["WALKING", "WALKING_UPSTAIRS", "WALKING_DOWNSTAIRS", "SITTING", "STANDING", "LAYING"]
+print(f"[Model Target] Activity Classes: {len(CLASSES)} ({CLASSES[0]}, {CLASSES[1]}...)")
+
+# 3. Workload Benchmark Execution
+print("\\n--> Commencing Hardware Compute & Memory Stress Test...")
+start_time = time.time()
+iterations = 0
+total_flops = 0
+
+if has_torch:
+    import torch
+    dim = 2048 if has_cuda else 1024
+    print(f"--> Allocated Tensor Dimensions: [{dim} x {dim}] on {device}")
+    a = torch.randn(dim, dim, device=device)
+    b = torch.randn(dim, dim, device=device)
+    
+    t_bench = time.time()
+    while time.time() - t_bench < 4.0:
+        c = torch.matmul(a, b)
+        a = torch.sin(c)
+        iterations += 1
+        total_flops += 2 * (dim ** 3)
+        if has_cuda:
+            torch.cuda.synchronize()
+    elapsed = time.time() - t_bench
+else:
+    import math
+    t_bench = time.time()
+    while time.time() - t_bench < 4.0:
+        _ = [math.sin(i) * math.cos(i) for i in range(100_000)]
+        iterations += 1
+        total_flops += 200_000
+    elapsed = time.time() - t_bench
+
+gflops = (total_flops * 1e-9) / max(elapsed, 0.001)
+
+print("\\n" + "=" * 65)
+print("==> WORKLOAD PERFORMANCE SUMMARY")
+print("=" * 65)
+print(f"Device Executed      : {device_name}")
+print(f"Benchmark Duration   : {elapsed:.2f} s")
+print(f"Completed Iterations : {iterations} passes")
+print(f"Estimated Throughput : {gflops:.2f} GFLOPS ({gflops / 1000.0:.3f} TFLOPS)")
+print("Status               : ACCEPTED / COMPLETED")
+print("=" * 65)
 `;
 
 const TEMPLATE_C = `// C (GCC 15.1) - LeetCode Style Runner
@@ -146,13 +219,16 @@ public class Main {
 }
 `;
 
+type SelectedLanguage = 'python' | 'colab' | 'c' | 'cpp' | 'java';
+
 export const CodeArenaPage: React.FC = () => {
   // Mode: 'custom' (Freeform custom input runner) vs 'problem' (Lab evaluation)
   const [mode, setMode] = useState<'custom' | 'problem'>('custom');
-  const [language, setLanguage] = useState<'python' | 'c' | 'cpp' | 'java'>('python');
+  const [language, setLanguage] = useState<SelectedLanguage>('python');
   const [editorTheme, setEditorTheme] = useState<'dark' | 'light'>('dark');
   const [sourceCode, setSourceCode] = useState<string>(TEMPLATE_PYTHON);
   const [customInput, setCustomInput] = useState<string>('15 25');
+  const [timeoutSeconds, setTimeoutSeconds] = useState<number>(10);
 
   // Problems
   const [problems, setProblems] = useState<ProblemSummary[]>([]);
@@ -180,8 +256,9 @@ export const CodeArenaPage: React.FC = () => {
     }
   }, [selectedProblemId]);
 
-  const getTemplateFor = (lang: 'python' | 'c' | 'cpp' | 'java') => {
+  const getTemplateFor = (lang: SelectedLanguage) => {
     switch (lang) {
+      case 'colab': return TEMPLATE_COLAB;
       case 'c': return TEMPLATE_C;
       case 'cpp': return TEMPLATE_CPP;
       case 'java': return TEMPLATE_JAVA;
@@ -189,9 +266,17 @@ export const CodeArenaPage: React.FC = () => {
     }
   };
 
-  const handleLanguageSwitch = (newLang: 'python' | 'c' | 'cpp' | 'java') => {
+  const handleLanguageSwitch = (newLang: SelectedLanguage) => {
     setLanguage(newLang);
     setSourceCode(getTemplateFor(newLang));
+    
+    // Automatically configure appropriate timeout and mode for Colab
+    if (newLang === 'colab') {
+      setTimeoutSeconds(60);
+      setMode('custom');
+    } else if (timeoutSeconds > 30) {
+      setTimeoutSeconds(10);
+    }
   };
 
   const handleResetCode = () => {
@@ -200,8 +285,8 @@ export const CodeArenaPage: React.FC = () => {
     }
   };
 
-  const pollJobExecution = async (jobId: number) => {
-    const maxTries = 40;
+  const pollJobExecution = async (jobId: number, maxWaitSeconds: number) => {
+    const maxTries = Math.max(100, Math.ceil((maxWaitSeconds * 1000) / 400) + 15);
     let tries = 0;
 
     const interval = setInterval(async () => {
@@ -237,26 +322,30 @@ export const CodeArenaPage: React.FC = () => {
     setExecuting(true);
     setJobDetail(null);
 
+    const isColab = language === 'colab';
+
     try {
       const payload: any = {
-        workload_type: 'code_eval',
-        cpu_milli: 1000,
-        ram_mib: 512,
+        workload_type: isColab ? 'gpu_intensive' : 'code_eval',
+        cpu_milli: isColab ? 2000 : 1000,
+        ram_mib: isColab ? 4096 : 512,
         vram_mib: 0,
-        time_limit_s: 10,
-        language: language,
+        time_limit_s: timeoutSeconds,
+        language: isColab ? 'python' : language,
         source_code: sourceCode,
       };
 
-      if (isSubmission && mode === 'problem' && selectedProblemId) {
+      if (isSubmission && mode === 'problem' && selectedProblemId && !isColab) {
         payload.problem_id = selectedProblemId;
       } else {
         payload.problem_id = null;
-        payload.custom_input = customInput;
+        if (!isColab) {
+          payload.custom_input = customInput;
+        }
       }
 
       const res = await api.submitJob(payload);
-      pollJobExecution(res.job_id);
+      pollJobExecution(res.job_id, timeoutSeconds);
     } catch (err: any) {
       alert(`Submission failed: ${err.message || err}`);
       setExecuting(false);
@@ -292,11 +381,11 @@ export const CodeArenaPage: React.FC = () => {
                 Interactive Code Arena
               </h1>
               <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 dark:text-cyan-600 border border-cyan-500/20">
-                LeetCode Engine
+                Multi-Engine Runner
               </span>
             </div>
             <p className="text-xs text-slate-400 dark:text-slate-400 text-slate-600">
-              Multi-Language Sandbox • Python 3, C (GCC 15), C++ (G++ 15), Java 25 (LTS)
+              Python 3 • Google Colab (PyTorch) • C (GCC 15) • C++ (G++ 15) • Java 25
             </p>
           </div>
         </div>
@@ -306,7 +395,7 @@ export const CodeArenaPage: React.FC = () => {
           <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-900/60 dark:bg-slate-900/60 bg-slate-100 border border-white/10 dark:border-white/10 border-slate-300">
             <button
               type="button"
-              onClick={() => { setMode('custom'); setSourceCode(getTemplateFor(language)); }}
+              onClick={() => { setMode('custom'); }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
                 mode === 'custom'
                   ? 'bg-gradient-to-r from-cyan-500 to-sky-600 text-white shadow-md'
@@ -314,20 +403,24 @@ export const CodeArenaPage: React.FC = () => {
               }`}
             >
               <Zap className="w-3.5 h-3.5" />
-              <span>Custom Input</span>
+              <span>Interactive Runner</span>
             </button>
 
             <button
               type="button"
+              disabled={language === 'colab'}
               onClick={() => setMode('problem')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
                 mode === 'problem'
                   ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-md'
+                  : language === 'colab'
+                  ? 'text-slate-600 dark:text-slate-600 cursor-not-allowed'
                   : 'text-slate-400 dark:text-slate-400 text-slate-600 hover:text-slate-900 dark:hover:text-white'
               }`}
+              title={language === 'colab' ? 'Colab workloads run in autonomous compute mode' : 'Evaluate against problem test cases'}
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span>Lab Problem</span>
+              <span>Problem Evaluation</span>
             </button>
           </div>
         </div>
@@ -378,12 +471,13 @@ export const CodeArenaPage: React.FC = () => {
         {/* Left Column: Editor & Inputs (7 Columns) */}
         <div className="lg:col-span-7 space-y-4">
           
-          {/* Language Selector Bar & Theme Switch */}
+          {/* Language Selector Bar & Controls */}
           <div className="glass-card p-3 flex flex-wrap items-center justify-between gap-3 border border-white/10 dark:border-white/10 border-slate-200">
-            {/* 4 Language Buttons */}
+            {/* 5 Language / Preset Buttons */}
             <div className="flex items-center gap-1.5 flex-wrap">
               {[
                 { id: 'python', label: 'Python 3', icon: 'py' },
+                { id: 'colab', label: 'Google Colab (PyTorch)', icon: 'ml' },
                 { id: 'c', label: 'C (GCC)', icon: 'c' },
                 { id: 'cpp', label: 'C++ (G++)', icon: 'cpp' },
                 { id: 'java', label: 'Java 25', icon: 'java' },
@@ -391,10 +485,12 @@ export const CodeArenaPage: React.FC = () => {
                 <button
                   key={l.id}
                   type="button"
-                  onClick={() => handleLanguageSwitch(l.id as any)}
+                  onClick={() => handleLanguageSwitch(l.id as SelectedLanguage)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all flex items-center gap-1.5 ${
                     language === l.id
-                      ? 'bg-cyan-500/20 text-cyan-300 dark:text-cyan-800 border border-cyan-500/40 font-bold shadow-sm'
+                      ? l.id === 'colab'
+                        ? 'bg-amber-500/20 text-amber-300 dark:text-amber-800 border border-amber-500/40 font-bold shadow-sm'
+                        : 'bg-cyan-500/20 text-cyan-300 dark:text-cyan-800 border border-cyan-500/40 font-bold shadow-sm'
                       : 'bg-white/5 dark:bg-white/5 bg-slate-100 text-slate-400 dark:text-slate-400 text-slate-600 hover:text-slate-900 dark:hover:text-white border border-transparent'
                   }`}
                 >
@@ -404,13 +500,30 @@ export const CodeArenaPage: React.FC = () => {
               ))}
             </div>
 
-            {/* Editor Theme & Reset Controls */}
+            {/* Timeout & Theme Controls */}
             <div className="flex items-center gap-2">
+              {/* Timeout selector */}
+              <div className="flex items-center gap-1 text-[11px] font-mono text-slate-400">
+                <Clock className="w-3 h-3 text-emerald-400" />
+                <select
+                  value={timeoutSeconds}
+                  onChange={(e) => setTimeoutSeconds(Number(e.target.value))}
+                  className="bg-black/30 dark:bg-black/30 bg-slate-100 border border-white/10 rounded px-1.5 py-0.5 text-xs text-emerald-400 font-bold"
+                  title="Execution timeout limit"
+                >
+                  <option value={5}>5s</option>
+                  <option value={10}>10s</option>
+                  <option value={30}>30s</option>
+                  <option value={60}>60s</option>
+                  <option value={120}>120s</option>
+                </select>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setEditorTheme(editorTheme === 'dark' ? 'light' : 'dark')}
                 className="p-1.5 rounded-lg border border-white/10 dark:border-white/10 border-slate-300 text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/10 transition-colors"
-                title={`Toggle editor canvas theme (Current: ${editorTheme})`}
+                title={`Toggle editor theme (Current: ${editorTheme})`}
               >
                 {editorTheme === 'dark' ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-slate-600" />}
               </button>
@@ -419,7 +532,7 @@ export const CodeArenaPage: React.FC = () => {
                 type="button"
                 onClick={handleResetCode}
                 className="p-1.5 rounded-lg border border-white/10 dark:border-white/10 border-slate-300 text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/10 transition-colors"
-                title="Reset to safe starter template"
+                title="Reset to default starter template"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -438,16 +551,21 @@ export const CodeArenaPage: React.FC = () => {
                 : 'bg-slate-100 border-slate-200 text-slate-700 font-semibold'
             }`}>
               <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-cyan-500 animate-pulse"></span>
+                <span className={`h-2 w-2 rounded-full animate-pulse ${language === 'colab' ? 'bg-amber-400' : 'bg-cyan-500'}`}></span>
                 <span>
-                  {language === 'python' ? 'Solution.py' : language === 'c' ? 'solution.c' : language === 'cpp' ? 'solution.cpp' : 'Main.java'}
+                  {language === 'colab' ? 'colab_kernel.py' : language === 'python' ? 'Solution.py' : language === 'c' ? 'solution.c' : language === 'cpp' ? 'solution.cpp' : 'Main.java'}
                 </span>
+                {language === 'colab' && (
+                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono">
+                    PyTorch / Hardware Stress
+                  </span>
+                )}
               </div>
               <span className="text-[10px] opacity-75">UTF-8 • Sandbox Isolated</span>
             </div>
 
             <textarea
-              rows={14}
+              rows={15}
               value={sourceCode}
               onChange={(e) => setSourceCode(e.target.value)}
               style={{
@@ -456,43 +574,48 @@ export const CodeArenaPage: React.FC = () => {
               }}
               className="w-full p-4 font-mono text-xs leading-relaxed outline-none resize-y selection:bg-cyan-500/30"
               spellCheck={false}
-              placeholder={`// Write your ${language.toUpperCase()} code here...`}
+              placeholder={`// Write your code here...`}
             />
           </div>
 
-          {/* LeetCode Custom Testcase Input (stdin) Box */}
-          <div className="glass-card p-4 space-y-2 border border-white/10 dark:border-white/10 border-slate-200">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-200 dark:text-slate-200 text-slate-800 flex items-center gap-1.5 font-mono">
-                <Terminal className="w-3.5 h-3.5 text-amber-400" />
-                <span>Custom Input (stdin)</span>
-              </label>
-              <span className="text-[10px] font-mono text-slate-400 dark:text-slate-400 text-slate-600">
-                Streamed directly to <code>scanf()</code>, <code>std::cin</code>, or <code>Scanner</code>
-              </span>
-            </div>
+          {/* Standard Stdin Input Box (Hidden when in Colab mode as Colab runs autonomously) */}
+          {language !== 'colab' ? (
+            <div className="glass-card p-4 space-y-2 border border-white/10 dark:border-white/10 border-slate-200">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-200 dark:text-slate-200 text-slate-800 flex items-center gap-1.5 font-mono">
+                  <Terminal className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Custom Input (stdin)</span>
+                </label>
+                <span className="text-[10px] font-mono text-slate-400 dark:text-slate-400 text-slate-600">
+                  Piped to standard input
+                </span>
+              </div>
 
-            <textarea
-              rows={3}
-              value={customInput}
-              onChange={(e) => setCustomInput(e.target.value)}
-              className="glass-input w-full font-mono text-xs text-amber-400 dark:text-amber-800 font-semibold"
-              placeholder="Enter space-separated inputs (e.g. '15 25' or '42'). You can test 0 inputs, 1 input, or 2+ inputs to observe edge-case handling."
-            />
-
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-400 text-slate-600">
-              <HelpCircle className="w-3 h-3 text-cyan-400 flex-shrink-0" />
-              <span>
-                <strong>Edge Case Tip:</strong> If your code expects 2 inputs, try providing only 1 or leaving it empty to verify graceful handling!
-              </span>
+              <textarea
+                rows={3}
+                value={customInput}
+                onChange={(e) => setCustomInput(e.target.value)}
+                className="glass-input w-full font-mono text-xs text-amber-400 dark:text-amber-800 font-semibold"
+                placeholder="Enter space-separated inputs (e.g. '15 25' or '42'). Tests 0, 1, or multiple inputs."
+              />
             </div>
-          </div>
+          ) : (
+            <div className="glass-card p-3 border border-amber-500/20 bg-amber-500/5 flex items-center justify-between text-xs font-mono">
+              <div className="flex items-center gap-2 text-amber-300 dark:text-amber-800">
+                <Sparkles className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                <span>Colab Mode: Direct hardware computation. No test cases or stdin inputs required.</span>
+              </div>
+              <span className="text-[11px] text-slate-400">2 Cores • 4 GB RAM</span>
+            </div>
+          )}
 
           {/* Action Bar */}
           <div className="flex items-center justify-between gap-3 pt-1">
             <div className="text-[11px] font-mono text-slate-400 dark:text-slate-400 text-slate-600 flex items-center gap-1.5">
-              <Cpu className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Resource Sandbox: 1.0 Core • 512 MB RAM</span>
+              <Server className="w-3.5 h-3.5 text-cyan-400" />
+              <span>
+                {language === 'colab' ? 'Resource: 2.0 Cores • 4096 MB RAM' : 'Resource: 1.0 Core • 512 MB RAM'}
+              </span>
             </div>
 
             <div className="flex items-center gap-2">
@@ -503,10 +626,10 @@ export const CodeArenaPage: React.FC = () => {
                 className="tactile-btn tactile-btn-secondary px-5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all hover:-translate-y-0.5"
               >
                 <Play className={`w-3.5 h-3.5 text-emerald-400 ${executing ? 'animate-spin' : ''}`} />
-                <span>{executing ? 'Running Sandbox...' : 'Run Code'}</span>
+                <span>{executing ? 'Running Sandbox...' : language === 'colab' ? 'Run Colab Compute' : 'Run Code'}</span>
               </button>
 
-              {mode === 'problem' && (
+              {mode === 'problem' && language !== 'colab' && (
                 <button
                   type="button"
                   onClick={() => handleExecute(true)}
@@ -612,12 +735,12 @@ export const CodeArenaPage: React.FC = () => {
               </div>
             )}
 
-            {/* Edge Case Warning Banner */}
+            {/* Edge Case Diagnostic Banner */}
             {hasInsufficientInputDiagnostic && (
               <div className="p-3 bg-amber-500/15 border-b border-amber-500/30 text-amber-300 dark:text-amber-900 text-xs flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
                 <div>
-                  <strong>Edge Case Detected:</strong> Your program expected more inputs than were provided in the Custom Input box!
+                  <strong>Edge Case Detected:</strong> Program expected more inputs than were provided in the Custom Input box.
                 </div>
               </div>
             )}
@@ -634,8 +757,12 @@ export const CodeArenaPage: React.FC = () => {
                 <div className="h-full flex flex-col items-center justify-center gap-3 py-16 text-slate-400">
                   <div className="w-8 h-8 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin"></div>
                   <div className="text-center space-y-1">
-                    <div className="text-cyan-400 font-semibold">Running in Sandbox...</div>
-                    <div className="text-[10px] text-slate-500">Executing {language.toUpperCase()} binary and piping stdin</div>
+                    <div className="text-cyan-400 font-semibold">
+                      {language === 'colab' ? 'Running Colab Compute...' : 'Running in Sandbox...'}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {language === 'colab' ? 'PyTorch / Hardware stress test in progress' : `Executing ${language.toUpperCase()} binary with stdin`}
+                    </div>
                   </div>
                 </div>
               ) : !jobDetail ? (
@@ -643,7 +770,7 @@ export const CodeArenaPage: React.FC = () => {
                   <Terminal className="w-8 h-8 opacity-40 text-slate-400" />
                   <div className="font-medium text-slate-400">Ready for Execution</div>
                   <div className="text-[11px] max-w-xs text-slate-500">
-                    Write code in Python, C, C++, or Java, type custom input values, and click <strong>"Run Code"</strong>.
+                    Select a language or Colab benchmark, and click <strong>"Run Code"</strong>.
                   </div>
                 </div>
               ) : consoleTab === 'error' && stderrOutput ? (
@@ -695,7 +822,7 @@ export const CodeArenaPage: React.FC = () => {
             {jobDetail && (
               <div className="px-4 py-2.5 bg-slate-950 border-t border-white/10 flex items-center justify-between text-[10px] font-mono text-slate-400">
                 <span>Client IP: <strong className="text-cyan-400">{jobDetail.client_ip || '127.0.0.1'}</strong></span>
-                <span>Language: <strong className="uppercase text-slate-300">{language}</strong></span>
+                <span>Language: <strong className="uppercase text-slate-300">{language === 'colab' ? 'Python (Colab)' : language}</strong></span>
               </div>
             )}
           </div>
