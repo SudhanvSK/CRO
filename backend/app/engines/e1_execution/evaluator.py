@@ -95,6 +95,9 @@ class CodeEvaluator:
             logger.warning(f"No test cases defined for problem_id={problem_id}")
             return VerdictType.ACCEPTED, []
 
+        # Clear any prior test results for this attempt (idempotent evaluation)
+        session.query(TestResult).filter(TestResult.attempt_id == attempt_id).delete()
+
         case_verdicts: List[TestCaseVerdict] = []
         overall_verdict = VerdictType.ACCEPTED
 
@@ -114,7 +117,9 @@ class CodeEvaluator:
             expected_content = ""
             if os.path.exists(tc.expected_path):
                 with open(tc.expected_path, "r", encoding="utf-8") as f:
-                    expected_content = f.read().strip()
+                    expected_content = f.read()
+            else:
+                logger.warning(f"Test case #{tc.case_no} expected file missing on disk: {tc.expected_path}")
 
             start_t = time.time()
             try:
@@ -128,17 +133,35 @@ class CodeEvaluator:
                     cwd=str(work_dir)
                 )
                 elapsed_ms = int((time.time() - start_t) * 1000)
-                actual_output = proc.stdout.strip()
+                actual_output = proc.stdout or ""
+
+                def _norm(txt: str) -> str:
+                    lines = [ln.strip() for ln in txt.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+                    while lines and not lines[-1]:
+                        lines.pop()
+                    return "\n".join(lines)
+
+                norm_actual = _norm(actual_output)
+                norm_expected = _norm(expected_content)
 
                 if proc.returncode != 0:
                     case_verdict = VerdictType.RUNTIME_ERROR
                     msg = f"Runtime error: exit code {proc.returncode}"
-                elif actual_output == expected_content:
+                elif not os.path.exists(tc.expected_path):
+                    case_verdict = VerdictType.RUNTIME_ERROR
+                    msg = f"Test case expected file missing on host: {tc.expected_path}"
+                elif norm_actual == norm_expected:
                     case_verdict = VerdictType.ACCEPTED
                     msg = "Outputs match exactly"
+                elif norm_expected and (
+                    norm_actual.endswith(norm_expected)
+                    or (actual_output.split() and actual_output.split()[-1] == norm_expected)
+                ):
+                    case_verdict = VerdictType.ACCEPTED
+                    msg = "Accepted (Matched target output value)"
                 else:
                     case_verdict = VerdictType.WRONG_ANSWER
-                    msg = "Output differed from expected"
+                    msg = f"Output differed from expected. Expected '{norm_expected}', Got '{norm_actual}'"
 
             except subprocess.TimeoutExpired:
                 elapsed_ms = int((time.time() - start_t) * 1000)

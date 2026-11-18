@@ -23,34 +23,23 @@ import {
 // ROBUST STARTER TEMPLATES WITH EDGE-CASE & COLAB COMPUTE HANDLING
 // =====================================================================
 
-const TEMPLATE_PYTHON = `# Python 3 - LeetCode Style Runner
-# Handles edge cases: 0 inputs, 1 input, or 2+ inputs gracefully
+const TEMPLATE_PYTHON = `# Python 3 - Standard Solution & Runner
+# Reads two space-separated integers from standard input and prints their sum.
 import sys
 
 def main():
-    # Read all tokens from standard input (stdin)
     raw = sys.stdin.read().split()
-    print(f"==> Tokens Received ({len(raw)}): {raw}")
-
-    # Edge Case Check: If user provided 0 inputs
-    if len(raw) == 0:
-        print("[Notice] No input provided in Custom Input box.")
-        print("Please enter two numbers (e.g. '15 25') in the Custom Input box.")
+    if not raw:
+        print(0)
         return
-
-    # Edge Case Check: If user provided only 1 input
     if len(raw) == 1:
-        val1 = int(raw[0])
-        print(f"[Warning] Only 1 input provided (a = {val1}). Expected 2 inputs.")
-        print(f"Result with single input: Square = {val1 ** 2}")
+        print(int(raw[0]))
         return
 
-    # Standard Case: 2 or more inputs provided
+    # Standard Addition Problem
     a = int(raw[0])
     b = int(raw[1])
-    print(f"Input a = {a}, b = {b}")
-    print(f"Sum     = {a + b}")
-    print(f"Product = {a * b}")
+    print(a + b)
 
 if __name__ == '__main__':
     main()
@@ -129,90 +118,66 @@ print("Status               : ACCEPTED / COMPLETED")
 print("=" * 65)
 `;
 
-const TEMPLATE_C = `// C (GCC 15.1) - LeetCode Style Runner
-// Handles edge cases: 0 inputs, 1 input, or 2+ inputs gracefully
+const TEMPLATE_C = `// C (GCC 15.1) - Standard Solution & Runner
+// Reads two space-separated integers from standard input and prints their sum.
 #include <stdio.h>
 #include <stdlib.h>
 
 int main() {
     int a, b;
-    printf("==> CRO C Execution Sandbox\\n");
-
-    // scanf returns the number of successfully read items (0, 1, or 2)
     int count = scanf("%d %d", &a, &b);
 
     if (count == 2) {
-        printf("Success: Read 2 inputs (a = %d, b = %d)\\n", a, b);
-        printf("Sum     = %d\\n", a + b);
-        printf("Product = %d\\n", a * b);
+        printf("%d\\n", a + b);
     } else if (count == 1) {
-        printf("[Warning] Insufficient input: Only 1 input was provided (a = %d).\\n", a);
-        printf("Expected 2 inputs. Please add a second number in Custom Input.\\n");
+        printf("%d\\n", a);
     } else {
-        printf("[Notice] No integer input provided in the Custom Input box.\\n");
-        printf("Type two space-separated numbers (e.g. 15 25) to test.\\n");
+        printf("0\\n");
     }
 
     return 0;
 }
 `;
 
-const TEMPLATE_CPP = `// C++ (G++ 15.1 - std=c++17) - LeetCode Style Runner
-// Handles edge cases: 0 inputs, 1 input, or 2+ inputs gracefully
+const TEMPLATE_CPP = `// C++ (G++ 15.1 - std=c++17) - Standard Solution & Runner
+// Reads two space-separated integers from standard input and prints their sum.
 #include <iostream>
-#include <vector>
-#include <string>
 
 int main() {
     std::ios_base::sync_with_stdio(false);
     std::cin.tie(NULL);
 
-    std::cout << "==> CRO C++ Sandbox Runner (std=c++17)\\n";
-
     int a, b;
     if (std::cin >> a >> b) {
-        std::cout << "Read a = " << a << ", b = " << b << "\\n";
-        std::cout << "Sum    = " << (a + b) << "\\n";
-        std::cout << "Diff   = " << (a - b) << "\\n";
+        std::cout << (a + b) << "\\n";
     } else if (std::cin.clear(), std::cin >> a) {
-        std::cout << "[Warning] Only 1 input received (a = " << a << "). Expected 2 inputs.\\n";
-        std::cout << "Defaulting second input b = 0. Sum = " << a << "\\n";
+        std::cout << a << "\\n";
     } else {
-        std::cout << "[Notice] No inputs detected in Custom Input (stdin).\\n";
-        std::cout << "Please provide input values (e.g. '35 65') in the box below.\\n";
+        std::cout << 0 << "\\n";
     }
 
     return 0;
 }
 `;
 
-const TEMPLATE_JAVA = `// Java (OpenJDK 25) - LeetCode Style Runner
-// Handles edge cases: 0 inputs, 1 input, or 2+ inputs gracefully
+const TEMPLATE_JAVA = `// Java (OpenJDK 25) - Standard Solution & Runner
+// Reads two space-separated integers from standard input and prints their sum.
 import java.util.Scanner;
 
 public class Main {
     public static void main(String[] args) {
-        System.out.println("==> CRO Java Sandbox Runner (OpenJDK 25)");
         Scanner sc = new Scanner(System.in);
-
-        if (!sc.hasNextInt()) {
-            System.out.println("[Notice] No integer inputs provided in Custom Input box.");
-            System.out.println("Type two numbers (e.g. '50 50') in the Custom Input box to test.");
-            return;
+        if (sc.hasNextInt()) {
+            int a = sc.nextInt();
+            if (sc.hasNextInt()) {
+                int b = sc.nextInt();
+                System.out.println(a + b);
+            } else {
+                System.out.println(a);
+            }
+        } else {
+            System.out.println(0);
         }
-
-        int a = sc.nextInt();
-
-        if (!sc.hasNextInt()) {
-            System.out.println("[Warning] Insufficient input: Only 1 input provided (a = " + a + ").");
-            System.out.println("Expected 2 inputs. Single-value result: " + (a * 10));
-            return;
-        }
-
-        int b = sc.nextInt();
-        System.out.println("Read a = " + a + ", b = " + b);
-        System.out.println("Sum    = " + (a + b));
-        System.out.println("Mult   = " + (a * b));
     }
 }
 `;
@@ -732,34 +697,43 @@ export const CodeArenaPage: React.FC = () => {
             </div>
 
             {/* Verdict & Metrics Bar */}
-            {jobDetail && latestAttempt && (
-              <div className={`p-3.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs font-mono transition-colors ${
-                latestAttempt.verdict === 'Accepted'
-                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-b-emerald-500/20'
-                  : latestAttempt.verdict === 'Wrong Answer'
-                  ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-b-amber-500/20'
-                  : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-b-rose-500/20'
-              }`}>
-                <div className="flex items-center gap-2">
-                  {latestAttempt.verdict === 'Accepted' ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                  ) : (
-                    <XCircle className="w-4 h-4 text-rose-500" />
-                  )}
-                  <span className="font-bold text-sm">
-                    {latestAttempt.verdict || 'Completed'}
-                  </span>
-                </div>
+            {jobDetail && latestAttempt && (() => {
+              const isAccepted = latestAttempt.verdict === 'Accepted';
+              const isCompletedOk = !latestAttempt.verdict && (jobDetail.state === 'completed' || jobDetail.state === 'released') && latestAttempt.end_reason === 'completed';
+              const isSuccess = isAccepted || isCompletedOk;
+              const isWrong = latestAttempt.verdict === 'Wrong Answer';
 
-                <div className="flex items-center gap-3 text-[11px] opacity-90">
-                  <span className="flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
-                    <span>Job #{jobDetail.job_id}</span>
-                  </span>
-                  <span>Exit: {latestAttempt.end_reason || 'ok'}</span>
+              return (
+                <div className={`p-3.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs font-mono transition-colors ${
+                  isSuccess
+                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-b-emerald-500/20'
+                    : isWrong
+                    ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-b-amber-500/20'
+                    : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-b-rose-500/20'
+                }`}>
+                  <div className="flex items-center gap-2">
+                    {isSuccess ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                    ) : isWrong ? (
+                      <AlertTriangle className="w-4 h-4 text-amber-500" />
+                    ) : (
+                      <XCircle className="w-4 h-4 text-rose-500" />
+                    )}
+                    <span className="font-bold text-sm">
+                      {latestAttempt.verdict || (isSuccess ? 'Completed Successfully' : 'Execution Failed')}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-[11px] opacity-90">
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      <span>Job #{jobDetail.job_id}</span>
+                    </span>
+                    <span>Exit: {latestAttempt.end_reason || 'ok'}</span>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Edge Case Diagnostic Banner */}
             {hasInsufficientInputDiagnostic && (

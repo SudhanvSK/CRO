@@ -219,7 +219,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                     </td>
                     <td className="py-3 px-4">
                       {j.verdict ? (
-                        <span className={j.verdict === 'Accepted' ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-rose-600 dark:text-rose-400 font-bold'}>
+                        <span className={
+                          j.verdict === 'Accepted'
+                            ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                            : j.verdict === 'Wrong Answer'
+                            ? 'text-amber-600 dark:text-amber-400 font-bold'
+                            : 'text-rose-600 dark:text-rose-400 font-bold'
+                        }>
                           {j.verdict}
                         </span>
                       ) : (
