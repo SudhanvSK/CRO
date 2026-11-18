@@ -110,7 +110,7 @@ def http_json(url: str, method: str = "GET", data: dict = None, token: str = Non
 
 def main():
     parser = argparse.ArgumentParser(description="Submit Workload from Remote Laptop to CRO Server")
-    parser.add_argument("--server", default="http://192.168.29.184:8000", help="Central Server URL")
+    parser.add_argument("--server", default="http://10.12.1.124:8000", help="Central Server URL (e.g. http://10.12.1.124:8000)")
     parser.add_argument("--user", default="01FE24BCS114", help="Student Username")
     parser.add_argument("--password", default="StudentPassword123", help="Student Password")
     parser.add_argument("--type", default="gpu_intensive", choices=["gpu_intensive", "cpu_intensive", "memory_intensive", "mixed"], help="Workload acceleration class")

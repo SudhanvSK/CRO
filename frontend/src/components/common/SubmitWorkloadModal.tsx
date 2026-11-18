@@ -635,7 +635,7 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
                 <span>Submit from another laptop (Client Terminal):</span>
               </div>
               <div className="font-mono text-[10px] bg-black/40 p-2 rounded-lg text-cyan-300 overflow-x-auto select-all">
-                python scripts/client_simulator.py --server http://192.168.29.184:8000 --type gpu_intensive --time-limit 60
+                python scripts/submit_from_laptop.py --server http://10.12.1.124:8000 --type gpu_intensive --time-limit 60
               </div>
               <div className="text-[10px] text-slate-400">
                 Or click <strong>"Dispatch Workload to Cluster"</strong> below to run immediately from this browser!
