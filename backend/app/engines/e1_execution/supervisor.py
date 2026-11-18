@@ -124,8 +124,10 @@ class WorkerSupervisor:
                     exit_code = 1
                 else:
                     candidate_bin = binary_path if binary_path.exists() else (binary_path.with_suffix(".exe") if binary_path.with_suffix(".exe").exists() else None)
-                    if candidate_bin:
+                    if candidate_bin and full_payload.suffix.lower() in (".c", ".cpp"):
                         cmd = [str(candidate_bin)]
+                    elif full_payload.suffix.lower() == ".java":
+                        cmd = ["java", "-Xmx512m", str(full_payload)]
                     elif full_payload.suffix == ".py":
                         cmd = [sys.executable, str(full_payload)]
                     else:
@@ -145,7 +147,8 @@ class WorkerSupervisor:
                 # General Workload / LeetCode Custom Input Execution (CPU/RAM/GPU/mixed script or C program)
                 compile_failed = False
                 if full_payload.exists():
-                    if full_payload.suffix == ".c":
+                    suffix = full_payload.suffix.lower()
+                    if suffix in (".c", ".cpp"):
                         binary_path = work_dir / "solution_bin"
                         compile_ok, comp_log = code_evaluator.compile_source(full_payload, binary_path)
                         if not compile_ok:
@@ -157,6 +160,8 @@ class WorkerSupervisor:
                         else:
                             candidate_bin = binary_path if binary_path.exists() else (binary_path.with_suffix(".exe") if binary_path.with_suffix(".exe").exists() else binary_path)
                             cmd = [str(candidate_bin)]
+                    elif suffix == ".java":
+                        cmd = ["java", "-Xmx512m", str(full_payload)]
                     else:
                         cmd = [sys.executable, str(full_payload)]
                 elif payload_path and ("import " in payload_path or "sleep" in payload_path or "print" in payload_path):
@@ -247,6 +252,16 @@ class WorkerSupervisor:
                             if stderr_file.exists():
                                 with open(stderr_file, "r", encoding="utf-8", errors="replace") as f:
                                     stderr_text = f.read()
+
+                            # Helpful automated edge case input diagnostic
+                            if stderr_text and any(err in stderr_text for err in [
+                                "NoSuchElementException",
+                                "ValueError: not enough values to unpack",
+                                "EOFError",
+                                "IndexError: list index out of range",
+                                "java.util.NoSuchElementException"
+                            ]):
+                                stderr_text += "\n\n[Diagnostic Note] Insufficient Input Detected: The program expected more standard input values than were provided in Custom Input (stdin)."
                         except Exception as read_err:
                             logger.warning(f"Failed to read output logs: {read_err}")
                     finally:

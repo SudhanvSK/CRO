@@ -45,6 +45,25 @@ class CodeEvaluator:
             except FileNotFoundError:
                 # If gcc is not installed on host, fallback to python execution test simulation
                 return True, "Compiler simulation pass"
+        elif suffix == ".java":
+            # Java compilation check
+            cmd = ["javac", "-d", str(output_binary.parent), str(source_path)]
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    timeout=10.0
+                )
+                if proc.returncode != 0:
+                    return False, f"Java Compilation Error:\n{proc.stderr}"
+                return True, proc.stdout or "Java compiled successfully"
+            except subprocess.TimeoutExpired:
+                return False, "Java compilation timed out after 10 seconds"
+            except FileNotFoundError:
+                # Direct java runner fallback
+                return True, "Java compiler bypass"
         elif suffix == ".py":
             # Python syntax check
             cmd = [sys.executable, "-m", "py_compile", str(source_path)]

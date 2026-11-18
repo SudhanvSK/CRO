@@ -37,6 +37,7 @@ class JobSubmitRequest(BaseModel):
     time_limit_s: int = Field(..., ge=1, le=1800, example=5)
     source_code: Optional[str] = Field(None, example="#include <stdio.h>\nint main() { int a, b; if (scanf(\"%d %d\", &a, &b) == 2) printf(\"%d\\n\", a + b); return 0; }")
     command: Optional[str] = Field(None, example="python3 -c 'print(\"Executing compute task\")'")
+    language: Optional[str] = Field(None, example="cpp", description="'python', 'c', 'cpp', 'java'")
     custom_input: Optional[str] = Field(None, description="Custom stdin input for LeetCode-style code runner")
     client_ip: Optional[str] = Field(None, description="Client laptop LAN IP address")
 
@@ -123,14 +124,39 @@ def submit_job(
     if not client_ip:
         client_ip = "127.0.0.1"
 
-    # If source code provided, save to disk payload
+    # If source code provided, save to disk payload with language-specific extension
     payload_path = None
     if req.source_code:
         payload_dir = settings.STORAGE_BASE_DIR / "submissions" / current_user.user_id
         payload_dir.mkdir(parents=True, exist_ok=True)
-        ext = ".py" if ("import " in req.source_code or "def " in req.source_code or "print(" in req.source_code) and "#include" not in req.source_code else ".c"
-        filename = f"code_{uuid.uuid4().hex[:8]}{ext}"
-        code_file = payload_dir / filename
+
+        # Determine language & file extension (Python, C, C++, Java)
+        lang = (req.language or "").lower()
+        import re
+
+        if lang in ("cpp", "c++") or (req.source_code and ("#include <iostream>" in req.source_code or "using namespace std" in req.source_code or "std::cin" in req.source_code or "std::cout" in req.source_code)):
+            ext = ".cpp"
+            filename = f"code_{uuid.uuid4().hex[:8]}.cpp"
+            code_file = payload_dir / filename
+        elif lang == "java" or (req.source_code and ("class " in req.source_code and ("public static void main" in req.source_code or "import java." in req.source_code or "System.out" in req.source_code))):
+            ext = ".java"
+            class_match = re.search(r'public\s+class\s+([A-Za-z0-9_]+)', req.source_code)
+            if class_match:
+                class_name = class_match.group(1)
+                sub_folder = payload_dir / f"java_{uuid.uuid4().hex[:6]}"
+                sub_folder.mkdir(parents=True, exist_ok=True)
+                code_file = sub_folder / f"{class_name}.java"
+            else:
+                code_file = payload_dir / f"Main_{uuid.uuid4().hex[:8]}.java"
+        elif lang == "c" or (req.source_code and ("#include <stdio.h>" in req.source_code or "#include" in req.source_code)):
+            ext = ".c"
+            filename = f"code_{uuid.uuid4().hex[:8]}.c"
+            code_file = payload_dir / filename
+        else:
+            ext = ".py"
+            filename = f"code_{uuid.uuid4().hex[:8]}.py"
+            code_file = payload_dir / filename
+
         with open(code_file, "w", encoding="utf-8") as f:
             f.write(req.source_code)
         payload_path = str(code_file.resolve())
