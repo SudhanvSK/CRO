@@ -189,25 +189,29 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                 </tr>
               ) : (
                 jobs.map((j) => (
-                  <tr key={j.job_id} className="hover:bg-white/5 dark:hover:bg-white/5 hover:bg-slate-100/80 transition-colors group">
-                    <td className="py-3 px-4 font-bold text-slate-200 dark:text-slate-200 text-slate-800">#{j.job_id}</td>
-                    <td className="py-3 px-4 text-slate-300 dark:text-slate-300 text-slate-700 font-sans font-medium">{j.type_code}</td>
+                  <tr 
+                    key={j.job_id} 
+                    onClick={() => setSelectedJobId(j.job_id)}
+                    className="hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer group"
+                  >
+                    <td className="py-3 px-4 font-bold text-slate-800 dark:text-slate-200">#{j.job_id}</td>
+                    <td className="py-3 px-4 text-slate-700 dark:text-slate-300 font-sans font-medium">{j.type_code}</td>
                     <td className="py-3 px-4">
-                      <span className="text-slate-300 dark:text-slate-300 text-slate-800 font-medium block">{j.user_id}</span>
-                      <span className="text-[10px] text-cyan-400 dark:text-cyan-600 font-mono block">IP: {j.client_ip || '127.0.0.1'}</span>
+                      <span className="text-slate-800 dark:text-slate-300 font-medium block">{j.user_id}</span>
+                      <span className="text-[10px] text-cyan-600 dark:text-cyan-400 font-mono block">IP: {j.client_ip || '127.0.0.1'}</span>
                     </td>
                     <td className="py-3 px-4">
                       <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                         j.need_class === 1
-                          ? 'bg-rose-500/10 text-rose-300 dark:text-rose-300 text-rose-700 border border-rose-500/20'
+                          ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20'
                           : j.need_class === 2
-                          ? 'bg-amber-500/10 text-amber-300 dark:text-amber-300 text-amber-700 border border-amber-500/20'
-                          : 'bg-slate-700/30 dark:bg-slate-200 text-slate-300 dark:text-slate-700'
+                          ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20'
+                          : 'bg-slate-200 dark:bg-slate-700/30 text-slate-700 dark:text-slate-300'
                       }`}>
                         Class {j.need_class}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-slate-300 dark:text-slate-300 text-slate-700">
+                    <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
                       {j.cpu_milli}m / {j.ram_mib}M {j.vram_mib > 0 ? `/ ${j.vram_mib}M GPU` : ''}
                     </td>
                     <td className="py-3 px-4">
@@ -215,29 +219,30 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                     </td>
                     <td className="py-3 px-4">
                       {j.verdict ? (
-                        <span className={j.verdict === 'Accepted' ? 'text-emerald-400 dark:text-emerald-600 font-bold' : 'text-rose-400 dark:text-rose-600 font-bold'}>
+                        <span className={j.verdict === 'Accepted' ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-rose-600 dark:text-rose-400 font-bold'}>
                           {j.verdict}
                         </span>
                       ) : (
                         <span className="text-slate-500">-</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-slate-400 dark:text-slate-400 text-slate-500 text-[11px]">
+                    <td className="py-3 px-4 text-slate-500 dark:text-slate-400 text-[11px]">
                       {new Date(j.submitted_at).toLocaleTimeString()}
                     </td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           onClick={() => setSelectedJobId(j.job_id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
-                          title="View job transition history & logs"
+                          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 border border-sky-500/30 flex items-center gap-1 transition-all"
+                          title="View submitted code and resulted output"
                         >
-                          <Eye className="w-4 h-4" />
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Code & Output</span>
                         </button>
                         {['queued', 'admitted', 'running'].includes(j.state) && (
                           <button
                             onClick={() => handleCancelJob(j.job_id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
                             title="Cancel job"
                           >
                             <XCircle className="w-4 h-4" />
@@ -246,7 +251,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                         {['completed', 'failed', 'cancelled', 'released'].includes(j.state) && (
                           <button
                             onClick={() => handleDeleteJob(j.job_id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
                             title="Delete job record"
                           >
                             <Trash2 className="w-4 h-4" />

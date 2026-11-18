@@ -225,7 +225,15 @@ export const CodeArenaPage: React.FC = () => {
   // Mode: 'custom' (Freeform custom input runner) vs 'problem' (Lab evaluation)
   const [mode, setMode] = useState<'custom' | 'problem'>('custom');
   const [language, setLanguage] = useState<SelectedLanguage>('python');
-  const [editorTheme, setEditorTheme] = useState<'dark' | 'light'>('dark');
+  
+  // Theme state synced with documentElement class (Light vs Dark)
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    if (typeof document !== 'undefined') {
+      return document.documentElement.classList.contains('dark');
+    }
+    return true;
+  });
+
   const [sourceCode, setSourceCode] = useState<string>(TEMPLATE_PYTHON);
   const [customInput, setCustomInput] = useState<string>('15 25');
   const [timeoutSeconds, setTimeoutSeconds] = useState<number>(10);
@@ -240,6 +248,40 @@ export const CodeArenaPage: React.FC = () => {
   const [jobDetail, setJobDetail] = useState<JobDetail | null>(null);
   const [consoleTab, setConsoleTab] = useState<'output' | 'error' | 'testcases'>('output');
   const [copiedOutput, setCopiedOutput] = useState(false);
+
+  // Synchronize with global theme changes triggered from Navbar
+  useEffect(() => {
+    const checkTheme = () => {
+      const activeDark = document.documentElement.classList.contains('dark');
+      setIsDark(activeDark);
+    };
+
+    checkTheme();
+
+    const observer = new MutationObserver(() => {
+      checkTheme();
+    });
+
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+
+    return () => observer.disconnect();
+  }, []);
+
+  const toggleGlobalTheme = () => {
+    const nextDark = !isDark;
+    setIsDark(nextDark);
+    localStorage.setItem('cro_theme', nextDark ? 'dark' : 'light');
+    if (nextDark) {
+      document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
+    } else {
+      document.documentElement.classList.add('light');
+      document.documentElement.classList.remove('dark');
+    }
+  };
 
   useEffect(() => {
     api.listProblems().then((list) => {
@@ -357,7 +399,6 @@ export const CodeArenaPage: React.FC = () => {
   const stderrOutput = latestAttempt?.stderr || '';
   const testResults = latestAttempt?.test_results || [];
 
-  // Check for insufficient input flag
   const hasInsufficientInputDiagnostic = stderrOutput.includes('Insufficient Input Detected');
 
   const handleCopyOutput = () => {
@@ -370,21 +411,21 @@ export const CodeArenaPage: React.FC = () => {
     <div className="space-y-5 animate-in fade-in duration-200">
       
       {/* Top Header Bar */}
-      <div className="glass-card p-4 sm:p-5 border border-white/10 dark:border-white/10 border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+      <div className="glass-card p-4 sm:p-5 border border-slate-200 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm bg-white dark:bg-slate-900/60 transition-colors">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-cyan-500 via-sky-600 to-indigo-600 flex items-center justify-center shadow-md shadow-cyan-500/20 text-white">
             <Code2 className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold text-slate-100 dark:text-slate-100 text-slate-900">
+              <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                 Interactive Code Arena
               </h1>
-              <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 dark:text-cyan-600 border border-cyan-500/20">
+              <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
                 Multi-Engine Runner
               </span>
             </div>
-            <p className="text-xs text-slate-400 dark:text-slate-400 text-slate-600">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               Python 3 • Google Colab (PyTorch) • C (GCC 15) • C++ (G++ 15) • Java 25
             </p>
           </div>
@@ -392,14 +433,14 @@ export const CodeArenaPage: React.FC = () => {
 
         {/* Mode Toggle Controls */}
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-900/60 dark:bg-slate-900/60 bg-slate-100 border border-white/10 dark:border-white/10 border-slate-300">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10">
             <button
               type="button"
               onClick={() => { setMode('custom'); }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
                 mode === 'custom'
                   ? 'bg-gradient-to-r from-cyan-500 to-sky-600 text-white shadow-md'
-                  : 'text-slate-400 dark:text-slate-400 text-slate-600 hover:text-slate-900 dark:hover:text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Zap className="w-3.5 h-3.5" />
@@ -414,8 +455,8 @@ export const CodeArenaPage: React.FC = () => {
                 mode === 'problem'
                   ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-md'
                   : language === 'colab'
-                  ? 'text-slate-600 dark:text-slate-600 cursor-not-allowed'
-                  : 'text-slate-400 dark:text-slate-400 text-slate-600 hover:text-slate-900 dark:hover:text-white'
+                  ? 'text-slate-400 dark:text-slate-600 cursor-not-allowed'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
               title={language === 'colab' ? 'Colab workloads run in autonomous compute mode' : 'Evaluate against problem test cases'}
             >
@@ -429,9 +470,9 @@ export const CodeArenaPage: React.FC = () => {
       {/* Problem Selection & Details Banner (Only in Problem Mode) */}
       {mode === 'problem' && (
         <div className="glass-card p-4 space-y-3 border border-sky-500/20 bg-sky-500/5 transition-all">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-white/10 dark:border-white/10 border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-white/10">
             <div className="flex items-center gap-2">
-              <label className="text-xs font-bold text-slate-300 dark:text-slate-300 text-slate-700">Lab Problem:</label>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Lab Problem:</label>
               <select
                 value={selectedProblemId || ''}
                 onChange={(e) => setSelectedProblemId(Number(e.target.value))}
@@ -447,10 +488,10 @@ export const CodeArenaPage: React.FC = () => {
 
             {selectedProblem && (
               <div className="flex items-center gap-2 text-xs font-mono">
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-sky-500/20 text-sky-400 dark:text-sky-700 border border-sky-500/30">
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-sky-500/20 text-sky-700 dark:text-sky-400 border border-sky-500/30">
                   {selectedProblem.time_limit_ms} ms Limit
                 </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-purple-500/20 text-purple-400 dark:text-purple-700 border border-purple-500/30">
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-purple-500/20 text-purple-700 dark:text-purple-400 border border-purple-500/30">
                   {selectedProblem.memory_limit_mib} MB RAM
                 </span>
               </div>
@@ -458,7 +499,7 @@ export const CodeArenaPage: React.FC = () => {
           </div>
 
           {selectedProblem && (
-            <p className="text-xs text-slate-200 dark:text-slate-200 text-slate-800 leading-relaxed font-sans">
+            <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed font-sans">
               {selectedProblem.description}
             </p>
           )}
@@ -472,7 +513,7 @@ export const CodeArenaPage: React.FC = () => {
         <div className="lg:col-span-7 space-y-4">
           
           {/* Language Selector Bar & Controls */}
-          <div className="glass-card p-3 flex flex-wrap items-center justify-between gap-3 border border-white/10 dark:border-white/10 border-slate-200">
+          <div className="glass-card p-3 flex flex-wrap items-center justify-between gap-3 border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/40 transition-colors">
             {/* 5 Language / Preset Buttons */}
             <div className="flex items-center gap-1.5 flex-wrap">
               {[
@@ -489,9 +530,9 @@ export const CodeArenaPage: React.FC = () => {
                   className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all flex items-center gap-1.5 ${
                     language === l.id
                       ? l.id === 'colab'
-                        ? 'bg-amber-500/20 text-amber-300 dark:text-amber-800 border border-amber-500/40 font-bold shadow-sm'
-                        : 'bg-cyan-500/20 text-cyan-300 dark:text-cyan-800 border border-cyan-500/40 font-bold shadow-sm'
-                      : 'bg-white/5 dark:bg-white/5 bg-slate-100 text-slate-400 dark:text-slate-400 text-slate-600 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                        ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 font-bold shadow-sm'
+                        : 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 font-bold shadow-sm'
+                      : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
                   }`}
                 >
                   <span className="text-[10px] uppercase opacity-75 font-bold">[{l.icon}]</span>
@@ -503,12 +544,12 @@ export const CodeArenaPage: React.FC = () => {
             {/* Timeout & Theme Controls */}
             <div className="flex items-center gap-2">
               {/* Timeout selector */}
-              <div className="flex items-center gap-1 text-[11px] font-mono text-slate-400">
-                <Clock className="w-3 h-3 text-emerald-400" />
+              <div className="flex items-center gap-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                <Clock className="w-3 h-3 text-emerald-500" />
                 <select
                   value={timeoutSeconds}
                   onChange={(e) => setTimeoutSeconds(Number(e.target.value))}
-                  className="bg-black/30 dark:bg-black/30 bg-slate-100 border border-white/10 rounded px-1.5 py-0.5 text-xs text-emerald-400 font-bold"
+                  className="bg-slate-100 dark:bg-black/30 border border-slate-200 dark:border-white/10 rounded px-1.5 py-0.5 text-xs text-emerald-600 dark:text-emerald-400 font-bold"
                   title="Execution timeout limit"
                 >
                   <option value={5}>5s</option>
@@ -519,19 +560,20 @@ export const CodeArenaPage: React.FC = () => {
                 </select>
               </div>
 
+              {/* Theme Toggle Button (Syncs globally) */}
               <button
                 type="button"
-                onClick={() => setEditorTheme(editorTheme === 'dark' ? 'light' : 'dark')}
-                className="p-1.5 rounded-lg border border-white/10 dark:border-white/10 border-slate-300 text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/10 transition-colors"
-                title={`Toggle editor theme (Current: ${editorTheme})`}
+                onClick={toggleGlobalTheme}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                title={`Toggle Light/Dark Theme (Current: ${isDark ? 'Dark' : 'Light'})`}
               >
-                {editorTheme === 'dark' ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-slate-600" />}
+                {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-slate-600" />}
               </button>
 
               <button
                 type="button"
                 onClick={handleResetCode}
-                className="p-1.5 rounded-lg border border-white/10 dark:border-white/10 border-slate-300 text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/10 transition-colors"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
                 title="Reset to default starter template"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -539,14 +581,14 @@ export const CodeArenaPage: React.FC = () => {
             </div>
           </div>
 
-          {/* High-Contrast Code Editor Canvas */}
+          {/* High-Contrast Code Editor Canvas (Adapts to Light / Dark Mode) */}
           <div className={`rounded-xl overflow-hidden border shadow-lg transition-all ${
-            editorTheme === 'dark'
+            isDark
               ? 'border-slate-800 bg-[#0B0F19]'
               : 'border-slate-300 bg-white'
           }`}>
             <div className={`px-4 py-2 border-b flex items-center justify-between text-[11px] font-mono ${
-              editorTheme === 'dark'
+              isDark
                 ? 'bg-slate-950/80 border-slate-800 text-slate-400'
                 : 'bg-slate-100 border-slate-200 text-slate-700 font-semibold'
             }`}>
@@ -556,7 +598,7 @@ export const CodeArenaPage: React.FC = () => {
                   {language === 'colab' ? 'colab_kernel.py' : language === 'python' ? 'Solution.py' : language === 'c' ? 'solution.c' : language === 'cpp' ? 'solution.cpp' : 'Main.java'}
                 </span>
                 {language === 'colab' && (
-                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono">
+                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-mono">
                     PyTorch / Hardware Stress
                   </span>
                 )}
@@ -569,8 +611,8 @@ export const CodeArenaPage: React.FC = () => {
               value={sourceCode}
               onChange={(e) => setSourceCode(e.target.value)}
               style={{
-                backgroundColor: editorTheme === 'dark' ? '#0B0F19' : '#FFFFFF',
-                color: editorTheme === 'dark' ? '#F8FAFC' : '#0F172A',
+                backgroundColor: isDark ? '#0B0F19' : '#FFFFFF',
+                color: isDark ? '#F8FAFC' : '#0F172A',
               }}
               className="w-full p-4 font-mono text-xs leading-relaxed outline-none resize-y selection:bg-cyan-500/30"
               spellCheck={false}
@@ -580,13 +622,13 @@ export const CodeArenaPage: React.FC = () => {
 
           {/* Standard Stdin Input Box (Hidden when in Colab mode as Colab runs autonomously) */}
           {language !== 'colab' ? (
-            <div className="glass-card p-4 space-y-2 border border-white/10 dark:border-white/10 border-slate-200">
+            <div className="glass-card p-4 space-y-2 border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/40">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-slate-200 dark:text-slate-200 text-slate-800 flex items-center gap-1.5 font-mono">
-                  <Terminal className="w-3.5 h-3.5 text-amber-400" />
+                <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 font-mono">
+                  <Terminal className="w-3.5 h-3.5 text-amber-500" />
                   <span>Custom Input (stdin)</span>
                 </label>
-                <span className="text-[10px] font-mono text-slate-400 dark:text-slate-400 text-slate-600">
+                <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
                   Piped to standard input
                 </span>
               </div>
@@ -595,24 +637,24 @@ export const CodeArenaPage: React.FC = () => {
                 rows={3}
                 value={customInput}
                 onChange={(e) => setCustomInput(e.target.value)}
-                className="glass-input w-full font-mono text-xs text-amber-400 dark:text-amber-800 font-semibold"
+                className="glass-input w-full font-mono text-xs text-amber-700 dark:text-amber-400 font-semibold"
                 placeholder="Enter space-separated inputs (e.g. '15 25' or '42'). Tests 0, 1, or multiple inputs."
               />
             </div>
           ) : (
             <div className="glass-card p-3 border border-amber-500/20 bg-amber-500/5 flex items-center justify-between text-xs font-mono">
-              <div className="flex items-center gap-2 text-amber-300 dark:text-amber-800">
-                <Sparkles className="w-4 h-4 text-amber-400 flex-shrink-0" />
+              <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
+                <Sparkles className="w-4 h-4 text-amber-500 flex-shrink-0" />
                 <span>Colab Mode: Direct hardware computation. No test cases or stdin inputs required.</span>
               </div>
-              <span className="text-[11px] text-slate-400">2 Cores • 4 GB RAM</span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">2 Cores • 4 GB RAM</span>
             </div>
           )}
 
           {/* Action Bar */}
           <div className="flex items-center justify-between gap-3 pt-1">
-            <div className="text-[11px] font-mono text-slate-400 dark:text-slate-400 text-slate-600 flex items-center gap-1.5">
-              <Server className="w-3.5 h-3.5 text-cyan-400" />
+            <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+              <Server className="w-3.5 h-3.5 text-cyan-500" />
               <span>
                 {language === 'colab' ? 'Resource: 2.0 Cores • 4096 MB RAM' : 'Resource: 1.0 Core • 512 MB RAM'}
               </span>
@@ -625,7 +667,7 @@ export const CodeArenaPage: React.FC = () => {
                 disabled={executing}
                 className="tactile-btn tactile-btn-secondary px-5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all hover:-translate-y-0.5"
               >
-                <Play className={`w-3.5 h-3.5 text-emerald-400 ${executing ? 'animate-spin' : ''}`} />
+                <Play className={`w-3.5 h-3.5 text-emerald-500 ${executing ? 'animate-spin' : ''}`} />
                 <span>{executing ? 'Running Sandbox...' : language === 'colab' ? 'Run Colab Compute' : 'Run Code'}</span>
               </button>
 
@@ -644,20 +686,28 @@ export const CodeArenaPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Column: Console / Execution Output (5 Columns) */}
+        {/* Right Column: Console / Execution Output (Adapts to Light / Dark Mode) */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="glass-card flex flex-col h-full min-h-[540px] border border-white/10 dark:border-white/10 border-slate-200 overflow-hidden shadow-2xl">
+          <div className={`flex flex-col h-full min-h-[540px] rounded-2xl border shadow-xl overflow-hidden transition-all ${
+            isDark 
+              ? 'border-white/10 bg-slate-900/60' 
+              : 'border-slate-200 bg-white'
+          }`}>
             
             {/* Console Header Tabs */}
-            <div className="p-3 bg-slate-950/80 dark:bg-slate-950/80 bg-slate-100 border-b border-white/10 dark:border-white/10 border-slate-200 flex items-center justify-between gap-2">
+            <div className={`p-3 border-b flex items-center justify-between gap-2 transition-colors ${
+              isDark 
+                ? 'bg-slate-950/80 border-white/10' 
+                : 'bg-slate-100 border-slate-200'
+            }`}>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setConsoleTab('output')}
                   className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                     consoleTab === 'output'
-                      ? 'bg-cyan-500/20 text-cyan-300 dark:text-cyan-800 border border-cyan-500/40 font-bold'
-                      : 'text-slate-400 dark:text-slate-400 text-slate-600 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 font-bold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   Output (stdout)
@@ -669,8 +719,8 @@ export const CodeArenaPage: React.FC = () => {
                     onClick={() => setConsoleTab('error')}
                     className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 ${
                       consoleTab === 'error'
-                        ? 'bg-rose-500/20 text-rose-300 dark:text-rose-800 border border-rose-500/40 font-bold'
-                        : 'text-rose-400 hover:text-rose-300'
+                        ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 font-bold'
+                        : 'text-rose-500 hover:text-rose-700 dark:hover:text-rose-300'
                     }`}
                   >
                     <AlertTriangle className="w-3 h-3" />
@@ -684,8 +734,8 @@ export const CodeArenaPage: React.FC = () => {
                     onClick={() => setConsoleTab('testcases')}
                     className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                       consoleTab === 'testcases'
-                        ? 'bg-sky-500/20 text-sky-300 dark:text-sky-800 border border-sky-500/40 font-bold'
-                        : 'text-sky-400 hover:text-sky-300'
+                        ? 'bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-500/40 font-bold'
+                        : 'text-sky-600 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-300'
                     }`}
                   >
                     <span>Testcases ({testResults.filter(t => t.verdict === 'Accepted').length}/{testResults.length})</span>
@@ -697,28 +747,28 @@ export const CodeArenaPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleCopyOutput}
-                  className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+                  className="p-1 rounded text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
                   title="Copy output"
                 >
-                  {copiedOutput ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedOutput ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               )}
             </div>
 
             {/* Verdict & Metrics Bar */}
             {jobDetail && latestAttempt && (
-              <div className={`p-3.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs font-mono ${
+              <div className={`p-3.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs font-mono transition-colors ${
                 latestAttempt.verdict === 'Accepted'
-                  ? 'bg-emerald-500/10 text-emerald-400 dark:text-emerald-800 border-b-emerald-500/20'
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-b-emerald-500/20'
                   : latestAttempt.verdict === 'Wrong Answer'
-                  ? 'bg-amber-500/10 text-amber-400 dark:text-amber-800 border-b-amber-500/20'
-                  : 'bg-rose-500/10 text-rose-400 dark:text-rose-800 border-b-rose-500/20'
+                  ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-b-amber-500/20'
+                  : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-b-rose-500/20'
               }`}>
                 <div className="flex items-center gap-2">
                   {latestAttempt.verdict === 'Accepted' ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                   ) : (
-                    <XCircle className="w-4 h-4 text-rose-400" />
+                    <XCircle className="w-4 h-4 text-rose-500" />
                   )}
                   <span className="font-bold text-sm">
                     {latestAttempt.verdict || 'Completed'}
@@ -737,44 +787,44 @@ export const CodeArenaPage: React.FC = () => {
 
             {/* Edge Case Diagnostic Banner */}
             {hasInsufficientInputDiagnostic && (
-              <div className="p-3 bg-amber-500/15 border-b border-amber-500/30 text-amber-300 dark:text-amber-900 text-xs flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+              <div className="p-3 bg-amber-500/15 border-b border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
                 <div>
                   <strong>Edge Case Detected:</strong> Program expected more inputs than were provided in the Custom Input box.
                 </div>
               </div>
             )}
 
-            {/* Console Output Body */}
+            {/* Console Output Body (Adapts dynamically to Light / Dark Mode) */}
             <div 
               style={{
-                backgroundColor: '#0B0F19',
-                color: '#F8FAFC',
+                backgroundColor: isDark ? '#0B0F19' : '#F8FAFC',
+                color: isDark ? '#F8FAFC' : '#0F172A',
               }}
-              className="flex-1 p-4 overflow-y-auto font-mono text-xs leading-relaxed"
+              className="flex-1 p-4 overflow-y-auto font-mono text-xs leading-relaxed transition-colors"
             >
               {executing ? (
-                <div className="h-full flex flex-col items-center justify-center gap-3 py-16 text-slate-400">
-                  <div className="w-8 h-8 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin"></div>
+                <div className="h-full flex flex-col items-center justify-center gap-3 py-16 text-slate-500 dark:text-slate-400">
+                  <div className="w-8 h-8 rounded-full border-2 border-cyan-500 border-t-transparent animate-spin"></div>
                   <div className="text-center space-y-1">
-                    <div className="text-cyan-400 font-semibold">
+                    <div className="text-cyan-600 dark:text-cyan-400 font-semibold">
                       {language === 'colab' ? 'Running Colab Compute...' : 'Running in Sandbox...'}
                     </div>
-                    <div className="text-[10px] text-slate-500">
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
                       {language === 'colab' ? 'PyTorch / Hardware stress test in progress' : `Executing ${language.toUpperCase()} binary with stdin`}
                     </div>
                   </div>
                 </div>
               ) : !jobDetail ? (
-                <div className="h-full flex flex-col items-center justify-center gap-2 py-16 text-slate-500 text-center">
-                  <Terminal className="w-8 h-8 opacity-40 text-slate-400" />
-                  <div className="font-medium text-slate-400">Ready for Execution</div>
-                  <div className="text-[11px] max-w-xs text-slate-500">
+                <div className="h-full flex flex-col items-center justify-center gap-2 py-16 text-center">
+                  <Terminal className="w-8 h-8 text-slate-400 dark:text-slate-600 opacity-60" />
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">Ready for Execution</div>
+                  <div className="text-[11px] max-w-xs text-slate-600 dark:text-slate-400">
                     Select a language or Colab benchmark, and click <strong>"Run Code"</strong>.
                   </div>
                 </div>
               ) : consoleTab === 'error' && stderrOutput ? (
-                <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-200 whitespace-pre-wrap font-mono text-xs select-all">
+                <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-200 whitespace-pre-wrap font-mono text-xs select-all">
                   {stderrOutput}
                 </div>
               ) : consoleTab === 'testcases' && testResults.length > 0 ? (
@@ -784,15 +834,15 @@ export const CodeArenaPage: React.FC = () => {
                       key={tc.case_no}
                       className={`p-3 rounded-xl border flex items-center justify-between text-xs font-mono ${
                         tc.verdict === 'Accepted'
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                          : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
                       }`}
                     >
                       <div className="flex items-center gap-2">
                         {tc.verdict === 'Accepted' ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                         ) : (
-                          <XCircle className="w-4 h-4 text-rose-400" />
+                          <XCircle className="w-4 h-4 text-rose-500" />
                         )}
                         <span className="font-bold">Testcase #{tc.case_no}</span>
                       </div>
@@ -805,24 +855,31 @@ export const CodeArenaPage: React.FC = () => {
                 </div>
               ) : stdoutOutput ? (
                 <div className="space-y-2">
-                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-bold">Standard Output (stdout):</div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-bold">Standard Output (stdout):</div>
                   <pre 
-                    style={{ backgroundColor: '#020617', color: '#F8FAFC' }}
-                    className="whitespace-pre-wrap font-mono text-xs p-3 rounded-lg border border-white/10 select-all"
+                    style={{ 
+                      backgroundColor: isDark ? '#020617' : '#FFFFFF', 
+                      color: isDark ? '#34D399' : '#047857' 
+                    }}
+                    className="whitespace-pre-wrap font-mono text-xs p-3.5 rounded-xl border border-slate-200 dark:border-white/10 select-all font-semibold leading-relaxed shadow-sm"
                   >
                     {stdoutOutput}
                   </pre>
                 </div>
               ) : (
-                <div className="text-slate-400 italic">Program finished cleanly with no stdout output.</div>
+                <div className="text-slate-500 dark:text-slate-400 italic">Program finished cleanly with no stdout output.</div>
               )}
             </div>
 
             {/* Bottom Status Bar */}
             {jobDetail && (
-              <div className="px-4 py-2.5 bg-slate-950 border-t border-white/10 flex items-center justify-between text-[10px] font-mono text-slate-400">
-                <span>Client IP: <strong className="text-cyan-400">{jobDetail.client_ip || '127.0.0.1'}</strong></span>
-                <span>Language: <strong className="uppercase text-slate-300">{language === 'colab' ? 'Python (Colab)' : language}</strong></span>
+              <div className={`px-4 py-2.5 border-t flex items-center justify-between text-[10px] font-mono transition-colors ${
+                isDark 
+                  ? 'bg-slate-950 border-white/10 text-slate-400' 
+                  : 'bg-slate-100 border-slate-200 text-slate-600'
+              }`}>
+                <span>Client IP: <strong className="text-cyan-600 dark:text-cyan-400">{jobDetail.client_ip || '127.0.0.1'}</strong></span>
+                <span>Language: <strong className="uppercase text-slate-800 dark:text-slate-200">{language === 'colab' ? 'Python (Colab)' : language}</strong></span>
               </div>
             )}
           </div>

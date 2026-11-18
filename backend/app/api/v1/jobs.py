@@ -100,6 +100,9 @@ class JobDetailResponse(BaseModel):
     submitted_at: datetime
     history: List[StateHistoryItem]
     attempts: List[AttemptDetailItem]
+    source_code: Optional[str] = None
+    custom_input: Optional[str] = None
+    language: Optional[str] = None
 
 @router.post("", response_model=JobSubmitResponse, status_code=status.HTTP_201_CREATED)
 def submit_job(
@@ -345,6 +348,32 @@ def get_job_detail(
             )
         )
 
+    # Read submitted source code and custom input if payload file exists
+    source_code_content = None
+    custom_input_content = None
+    detected_lang = None
+    if job.payload_path and os.path.exists(job.payload_path):
+        try:
+            with open(job.payload_path, "r", encoding="utf-8", errors="replace") as f:
+                source_code_content = f.read(131072)
+            
+            p_suffix = os.path.splitext(job.payload_path)[1].lower()
+            if p_suffix == ".py":
+                detected_lang = "python"
+            elif p_suffix == ".cpp":
+                detected_lang = "cpp"
+            elif p_suffix == ".c":
+                detected_lang = "c"
+            elif p_suffix == ".java":
+                detected_lang = "java"
+            
+            stdin_candidate = os.path.splitext(job.payload_path)[0] + "_stdin.txt"
+            if os.path.exists(stdin_candidate):
+                with open(stdin_candidate, "r", encoding="utf-8", errors="replace") as f:
+                    custom_input_content = f.read(32768)
+        except Exception:
+            pass
+
     return JobDetailResponse(
         job_id=job.job_id,
         user_id=job.user_id,
@@ -360,7 +389,10 @@ def get_job_detail(
         },
         submitted_at=job.submitted_at,
         history=history_items,
-        attempts=attempt_items
+        attempts=attempt_items,
+        source_code=source_code_content,
+        custom_input=custom_input_content,
+        language=detected_lang
     )
 
 @router.post("/{job_id}/cancel")

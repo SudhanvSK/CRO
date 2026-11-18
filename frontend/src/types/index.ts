@@ -81,6 +81,9 @@ export interface JobDetail {
   submitted_at: string;
   history: StateHistoryItem[];
   attempts: AttemptDetail[];
+  source_code?: string | null;
+  custom_input?: string | null;
+  language?: string | null;
 }
 
 export interface ResourcePool {
