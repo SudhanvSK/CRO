@@ -15,8 +15,6 @@ import {
   BookOpen,
   Send,
   Zap,
-  Sun,
-  Moon,
   Sparkles,
   Server
 } from 'lucide-react';
@@ -270,18 +268,6 @@ export const CodeArenaPage: React.FC = () => {
     return () => observer.disconnect();
   }, []);
 
-  const toggleGlobalTheme = () => {
-    const nextDark = !isDark;
-    setIsDark(nextDark);
-    localStorage.setItem('cro_theme', nextDark ? 'dark' : 'light');
-    if (nextDark) {
-      document.documentElement.classList.add('dark');
-      document.documentElement.classList.remove('light');
-    } else {
-      document.documentElement.classList.add('light');
-      document.documentElement.classList.remove('dark');
-    }
-  };
 
   useEffect(() => {
     api.listProblems().then((list) => {
@@ -559,16 +545,6 @@ export const CodeArenaPage: React.FC = () => {
                   <option value={120}>120s</option>
                 </select>
               </div>
-
-              {/* Theme Toggle Button (Syncs globally) */}
-              <button
-                type="button"
-                onClick={toggleGlobalTheme}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
-                title={`Toggle Light/Dark Theme (Current: ${isDark ? 'Dark' : 'Light'})`}
-              >
-                {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-slate-600" />}
-              </button>
 
               <button
                 type="button"

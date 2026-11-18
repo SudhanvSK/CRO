@@ -98,18 +98,28 @@ def create_lab_session(
     if req.kind not in ["exam", "lab"]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Kind must be 'exam' or 'lab'")
     if req.closes_at <= req.opens_at:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="closes_at must be strictly after opens_at")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, 
+            detail="Session end time must be strictly after start time."
+        )
 
-    session = LabSession(
-        faculty_id=current_user.user_id,
-        title=req.title,
-        kind=req.kind,
-        opens_at=req.opens_at,
-        closes_at=req.closes_at
-    )
-    db.add(session)
-    db.commit()
-    db.refresh(session)
+    try:
+        session = LabSession(
+            faculty_id=current_user.user_id,
+            title=req.title.strip(),
+            kind=req.kind,
+            opens_at=req.opens_at,
+            closes_at=req.closes_at
+        )
+        db.add(session)
+        db.commit()
+        db.refresh(session)
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Failed to create lab session: {str(e)}"
+        )
 
     from datetime import timezone
     now = datetime.now(timezone.utc)
@@ -148,8 +158,22 @@ def update_lab_session(
     if req.closes_at is not None:
         s.closes_at = req.closes_at
 
-    db.commit()
-    db.refresh(s)
+    if s.closes_at <= s.opens_at:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Session end time must be strictly after start time."
+        )
+
+    try:
+        db.commit()
+        db.refresh(s)
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Failed to update session schedule: {str(e)}"
+        )
 
     from datetime import timezone
     now = datetime.now(timezone.utc)

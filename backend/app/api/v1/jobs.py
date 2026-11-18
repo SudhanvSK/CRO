@@ -216,9 +216,16 @@ def submit_job(
             submitted_at=job.submitted_at
         )
     except Exception as e:
+        db.rollback()
+        err_msg = str(e)
+        if "admission" in err_msg.lower() and "paused" in err_msg.lower():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="System workload admission is temporarily paused for hardware maintenance. Workloads will resume shortly."
+            )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
+            detail=err_msg
         )
 
 @router.get("", response_model=JobListResponse)

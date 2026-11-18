@@ -7,6 +7,7 @@ import {
   PlusCircle,
   CheckCircle,
   AlertCircle,
+  AlertTriangle,
   Users,
   Trash2,
   Eye,
@@ -38,11 +39,46 @@ export const FacultyDashboard: React.FC = () => {
   const [newStudentEmail, setNewStudentEmail] = useState('');
   const [newStudentPassword, setNewStudentPassword] = useState('StudentPassword123');
 
+  // Date helper utilities: Converts Date/ISO to local 'YYYY-MM-DDTHH:mm' string for datetime-local inputs
+  const toLocalInputString = (dateVal: string | Date | undefined | null): string => {
+    if (!dateVal) return '';
+    const d = new Date(dateVal);
+    if (isNaN(d.getTime())) return '';
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    const YYYY = d.getFullYear();
+    const MM = pad(d.getMonth() + 1);
+    const DD = pad(d.getDate());
+    const hh = pad(d.getHours());
+    const mm = pad(d.getMinutes());
+    return `${YYYY}-${MM}-${DD}T${hh}:${mm}`;
+  };
+
+  const fromLocalInputToISO = (localStr: string): string | null => {
+    if (!localStr || !localStr.trim()) return null;
+    const d = new Date(localStr);
+    if (isNaN(d.getTime())) return null;
+    return d.toISOString();
+  };
+
+  const getInitialStartTime = () => {
+    const now = new Date();
+    now.setMinutes(0, 0, 0);
+    now.setHours(now.getHours() + 1);
+    return toLocalInputString(now);
+  };
+
+  const getInitialEndTime = () => {
+    const now = new Date();
+    now.setMinutes(0, 0, 0);
+    now.setHours(now.getHours() + 3);
+    return toLocalInputString(now);
+  };
+
   // New Session State
   const [sessionTitle, setSessionTitle] = useState('');
   const [sessionKind, setSessionKind] = useState<'exam' | 'lab'>('exam');
-  const [opensAt, setOpensAt] = useState('');
-  const [closesAt, setClosesAt] = useState('');
+  const [opensAt, setOpensAt] = useState<string>(getInitialStartTime);
+  const [closesAt, setClosesAt] = useState<string>(getInitialEndTime);
 
   // New Problem State
   const [probTitle, setProbTitle] = useState('');
@@ -56,6 +92,10 @@ export const FacultyDashboard: React.FC = () => {
   const [editingProblem, setEditingProblem] = useState<ProblemSummary | null>(null);
   const [editingStudent, setEditingStudent] = useState<any | null>(null);
   const [editingSession, setEditingSession] = useState<LabSessionItem | null>(null);
+  const [editSessionTitle, setEditSessionTitle] = useState('');
+  const [editSessionKind, setEditSessionKind] = useState<'exam' | 'lab'>('exam');
+  const [editOpensAt, setEditOpensAt] = useState('');
+  const [editClosesAt, setEditClosesAt] = useState('');
   const [editingTestCase, setEditingTestCase] = useState<{
     problemId: number;
     case_no: number;
@@ -255,21 +295,49 @@ export const FacultyDashboard: React.FC = () => {
     }
   };
 
+  const startEditingSession = (s: LabSessionItem) => {
+    setEditingSession(s);
+    setEditSessionTitle(s.title);
+    setEditSessionKind(s.kind as any);
+    setEditOpensAt(toLocalInputString(s.opens_at));
+    setEditClosesAt(toLocalInputString(s.closes_at));
+  };
+
   const handleCreateSession = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
     setMessage(null);
 
+    if (!sessionTitle.trim()) {
+      setError('Please provide a title for the session.');
+      return;
+    }
+
+    const startISO = fromLocalInputToISO(opensAt);
+    const endISO = fromLocalInputToISO(closesAt);
+
+    if (!startISO || !endISO) {
+      setError('Please provide valid Start and End date/time values.');
+      return;
+    }
+
+    if (new Date(endISO).getTime() <= new Date(startISO).getTime()) {
+      setError('Session End Time must be strictly after Start Time (e.g. at least 30 minutes later).');
+      return;
+    }
+
+    setLoading(true);
     try {
       await api.createLabSession({
-        title: sessionTitle,
+        title: sessionTitle.trim(),
         kind: sessionKind,
-        opens_at: new Date(opensAt).toISOString(),
-        closes_at: new Date(closesAt).toISOString(),
+        opens_at: startISO,
+        closes_at: endISO,
       });
-      setMessage(`Lab session '${sessionTitle}' created successfully!`);
+      setMessage(`Lab session '${sessionTitle}' scheduled successfully!`);
       setSessionTitle('');
+      setOpensAt(getInitialStartTime());
+      setClosesAt(getInitialEndTime());
       loadData();
     } catch (err: any) {
       setError(err.message || 'Failed to create lab session');
@@ -281,13 +349,33 @@ export const FacultyDashboard: React.FC = () => {
   const handleUpdateSession = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingSession) return;
+    setError(null);
+
+    if (!editSessionTitle.trim()) {
+      setError('Session title cannot be empty.');
+      return;
+    }
+
+    const startISO = fromLocalInputToISO(editOpensAt);
+    const endISO = fromLocalInputToISO(editClosesAt);
+
+    if (!startISO || !endISO) {
+      setError('Please provide valid Start and End date/time values.');
+      return;
+    }
+
+    if (new Date(endISO).getTime() <= new Date(startISO).getTime()) {
+      setError('Session End Time must be strictly after Start Time.');
+      return;
+    }
+
     setLoading(true);
     try {
       await api.updateLabSession(editingSession.lab_session_id, {
-        title: editingSession.title,
-        kind: editingSession.kind as any,
-        opens_at: new Date(editingSession.opens_at).toISOString(),
-        closes_at: new Date(editingSession.closes_at).toISOString(),
+        title: editSessionTitle.trim(),
+        kind: editSessionKind,
+        opens_at: startISO,
+        closes_at: endISO,
       });
       setMessage(`Session #${editingSession.lab_session_id} updated successfully`);
       setEditingSession(null);
@@ -462,27 +550,74 @@ export const FacultyDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 mb-1">Start Time</label>
-                    <input
-                      type="datetime-local"
-                      required
-                      value={opensAt}
-                      onChange={(e) => setOpensAt(e.target.value)}
-                      className="glass-input w-full text-xs font-mono"
-                    />
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 mb-1">Start Time</label>
+                      <input
+                        type="datetime-local"
+                        required
+                        value={opensAt}
+                        onChange={(e) => setOpensAt(e.target.value)}
+                        className="glass-input w-full text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 mb-1">End Time</label>
+                      <input
+                        type="datetime-local"
+                        required
+                        value={closesAt}
+                        onChange={(e) => setClosesAt(e.target.value)}
+                        className="glass-input w-full text-xs font-mono"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 mb-1">End Time</label>
-                    <input
-                      type="datetime-local"
-                      required
-                      value={closesAt}
-                      onChange={(e) => setClosesAt(e.target.value)}
-                      className="glass-input w-full text-xs font-mono"
-                    />
+
+                  {/* Quick-Set Duration Presets */}
+                  <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                    <span className="text-[10px] text-slate-400 font-mono">Quick Duration:</span>
+                    {[
+                      { label: '+1h', hours: 1 },
+                      { label: '+2h', hours: 2 },
+                      { label: '+3h', hours: 3 },
+                    ].map((dur) => (
+                      <button
+                        key={dur.hours}
+                        type="button"
+                        onClick={() => {
+                          const base = opensAt ? new Date(opensAt) : new Date();
+                          const validBase = isNaN(base.getTime()) ? new Date() : base;
+                          setClosesAt(toLocalInputString(new Date(validBase.getTime() + dur.hours * 3600000)));
+                        }}
+                        className="px-2 py-0.5 rounded text-[10px] font-mono bg-white/5 hover:bg-white/10 dark:hover:bg-white/15 border border-white/10 text-slate-300 hover:text-white transition-colors"
+                      >
+                        {dur.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const tomorrow = new Date();
+                        tomorrow.setDate(tomorrow.getDate() + 1);
+                        tomorrow.setHours(9, 0, 0, 0);
+                        const end = new Date(tomorrow);
+                        end.setHours(12, 0, 0, 0);
+                        setOpensAt(toLocalInputString(tomorrow));
+                        setClosesAt(toLocalInputString(end));
+                      }}
+                      className="px-2 py-0.5 rounded text-[10px] font-mono bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 transition-colors"
+                    >
+                      Tomorrow 09:00 - 12:00
+                    </button>
                   </div>
+
+                  {opensAt && closesAt && new Date(closesAt).getTime() <= new Date(opensAt).getTime() && (
+                    <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
+                      <span>End time must be after Start time.</span>
+                    </div>
+                  )}
                 </div>
 
                 <button
@@ -529,7 +664,7 @@ export const FacultyDashboard: React.FC = () => {
                           {s.is_active ? 'Active Window' : 'Inactive'}
                         </span>
                         <button
-                          onClick={() => setEditingSession({ ...s })}
+                          onClick={() => startEditingSession(s)}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-sky-500/10 transition-colors"
                           title="Edit session schedule"
                         >
@@ -1220,48 +1355,81 @@ export const FacultyDashboard: React.FC = () => {
             </div>
             <form onSubmit={handleUpdateSession} className="space-y-3">
               <div>
-                <label className="text-xs text-slate-400 block mb-1">Title</label>
+                <label className="text-xs text-slate-400 block mb-1">Session Title</label>
                 <input
                   type="text"
                   required
-                  value={editingSession.title}
-                  onChange={(e) => setEditingSession({ ...editingSession, title: e.target.value })}
+                  value={editSessionTitle}
+                  onChange={(e) => setEditSessionTitle(e.target.value)}
                   className="glass-input w-full text-xs"
                 />
               </div>
               <div>
                 <label className="text-xs text-slate-400 block mb-1">Session Type</label>
                 <select
-                  value={editingSession.kind}
-                  onChange={(e) => setEditingSession({ ...editingSession, kind: e.target.value as any })}
+                  value={editSessionKind}
+                  onChange={(e) => setEditSessionKind(e.target.value as any)}
                   className="glass-input w-full text-xs"
                 >
                   <option value="exam">Examination (Need Class 1)</option>
                   <option value="lab">Standard Lab (Need Class 2)</option>
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">Start Time</label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={new Date(editingSession.opens_at).toISOString().slice(0, 16)}
-                    onChange={(e) => setEditingSession({ ...editingSession, opens_at: new Date(e.target.value).toISOString() as any })}
-                    className="glass-input w-full text-xs font-mono"
-                  />
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-xs text-slate-400 block mb-1">Start Time</label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={editOpensAt}
+                      onChange={(e) => setEditOpensAt(e.target.value)}
+                      className="glass-input w-full text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 block mb-1">End Time</label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={editClosesAt}
+                      onChange={(e) => setEditClosesAt(e.target.value)}
+                      className="glass-input w-full text-xs font-mono"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">End Time</label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={new Date(editingSession.closes_at).toISOString().slice(0, 16)}
-                    onChange={(e) => setEditingSession({ ...editingSession, closes_at: new Date(e.target.value).toISOString() as any })}
-                    className="glass-input w-full text-xs font-mono"
-                  />
+
+                {/* Quick Presets for editing */}
+                <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                  <span className="text-[10px] text-slate-400 font-mono">Extend End Time:</span>
+                  {[
+                    { label: '+1h', hours: 1 },
+                    { label: '+2h', hours: 2 },
+                    { label: '+3h', hours: 3 },
+                  ].map((dur) => (
+                    <button
+                      key={dur.hours}
+                      type="button"
+                      onClick={() => {
+                        const base = editOpensAt ? new Date(editOpensAt) : new Date();
+                        const validBase = isNaN(base.getTime()) ? new Date() : base;
+                        setEditClosesAt(toLocalInputString(new Date(validBase.getTime() + dur.hours * 3600000)));
+                      }}
+                      className="px-2 py-0.5 rounded text-[10px] font-mono bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition-colors"
+                    >
+                      {dur.label}
+                    </button>
+                  ))}
                 </div>
+
+                {editOpensAt && editClosesAt && new Date(editClosesAt).getTime() <= new Date(editOpensAt).getTime() && (
+                  <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
+                    <span>End time must be after Start time.</span>
+                  </div>
+                )}
               </div>
+
               <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
                 <button
                   type="button"
