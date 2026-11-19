@@ -224,6 +224,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                             ? 'text-emerald-600 dark:text-emerald-400 font-bold'
                             : j.verdict === 'Wrong Answer'
                             ? 'text-amber-600 dark:text-amber-400 font-bold'
+                            : j.verdict === 'Time Limit Exceeded'
+                            ? 'text-orange-600 dark:text-orange-400 font-bold'
                             : 'text-rose-600 dark:text-rose-400 font-bold'
                         }>
                           {j.verdict}

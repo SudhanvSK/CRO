@@ -168,10 +168,12 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({ jobId, onClose }
               {/* Verdict & Run Summary Banner */}
               <div className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/50 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  {latestAttempt?.verdict === 'Accepted' || (!latestAttempt?.verdict && (job.state === 'completed' || job.state === 'released')) ? (
+                  {latestAttempt?.verdict === 'Accepted' || (!latestAttempt?.verdict && (job.state === 'completed' || job.state === 'released') && latestAttempt?.end_reason === 'completed') ? (
                     <CheckCircle2 className="w-5 h-5 text-emerald-500" />
                   ) : latestAttempt?.verdict === 'Wrong Answer' ? (
                     <AlertTriangle className="w-5 h-5 text-amber-500" />
+                  ) : latestAttempt?.verdict === 'Time Limit Exceeded' || latestAttempt?.end_reason === 'timeout' ? (
+                    <Clock className="w-5 h-5 text-orange-500" />
                   ) : latestAttempt?.verdict || job.state === 'failed' || job.state === 'cancelled' ? (
                     <XCircle className="w-5 h-5 text-rose-500" />
                   ) : (
@@ -182,10 +184,12 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({ jobId, onClose }
                       Execution Verdict
                     </span>
                     <span className={`text-base font-bold font-mono ${
-                      latestAttempt?.verdict === 'Accepted' || (!latestAttempt?.verdict && (job.state === 'completed' || job.state === 'released'))
+                      latestAttempt?.verdict === 'Accepted' || (!latestAttempt?.verdict && (job.state === 'completed' || job.state === 'released') && latestAttempt?.end_reason === 'completed')
                         ? 'text-emerald-600 dark:text-emerald-400'
                         : latestAttempt?.verdict === 'Wrong Answer'
                         ? 'text-amber-600 dark:text-amber-400'
+                        : latestAttempt?.verdict === 'Time Limit Exceeded' || latestAttempt?.end_reason === 'timeout'
+                        ? 'text-orange-600 dark:text-orange-400'
                         : latestAttempt?.verdict || job.state === 'failed' || job.state === 'cancelled'
                         ? 'text-rose-600 dark:text-rose-400'
                         : 'text-amber-600 dark:text-amber-400'

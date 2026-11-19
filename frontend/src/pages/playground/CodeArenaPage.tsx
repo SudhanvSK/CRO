@@ -703,6 +703,7 @@ export const CodeArenaPage: React.FC = () => {
               const isCompletedOk = !latestAttempt.verdict && (jobDetail.state === 'completed' || jobDetail.state === 'released') && latestAttempt.end_reason === 'completed';
               const isSuccess = isAccepted || isCompletedOk;
               const isWrong = latestAttempt.verdict === 'Wrong Answer';
+              const isTimeout = latestAttempt.verdict === 'Time Limit Exceeded' || latestAttempt.end_reason === 'timeout';
 
               return (
                 <div className={`p-3.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs font-mono transition-colors ${
@@ -710,6 +711,8 @@ export const CodeArenaPage: React.FC = () => {
                     ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-b-emerald-500/20'
                     : isWrong
                     ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-b-amber-500/20'
+                    : isTimeout
+                    ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300 border-b-orange-500/20'
                     : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-b-rose-500/20'
                 }`}>
                   <div className="flex items-center gap-2">
@@ -717,11 +720,15 @@ export const CodeArenaPage: React.FC = () => {
                       <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                     ) : isWrong ? (
                       <AlertTriangle className="w-4 h-4 text-amber-500" />
+                    ) : isTimeout ? (
+                      <Clock className="w-4 h-4 text-orange-500" />
                     ) : (
                       <XCircle className="w-4 h-4 text-rose-500" />
                     )}
                     <span className="font-bold text-sm">
-                      {latestAttempt.verdict || (isSuccess ? 'Completed Successfully' : 'Execution Failed')}
+                      {isTimeout
+                        ? 'Time Limit Exceeded'
+                        : latestAttempt.verdict || (isSuccess ? 'Completed Successfully' : 'Execution Failed')}
                     </span>
                   </div>
 
@@ -735,6 +742,16 @@ export const CodeArenaPage: React.FC = () => {
                 </div>
               );
             })()}
+
+            {/* Infinite Loop / Timeout Diagnostic Banner */}
+            {(latestAttempt?.verdict === 'Time Limit Exceeded' || latestAttempt?.end_reason === 'timeout') && (
+              <div className="p-3 bg-orange-500/15 border-b border-orange-500/30 text-orange-800 dark:text-orange-300 text-xs flex items-start gap-2">
+                <Clock className="w-4 h-4 text-orange-500 flex-shrink-0 mt-0.5" />
+                <div>
+                  <strong>Infinite Loop / Time Limit Exceeded:</strong> Program entered an infinite loop or exceeded declared execution time limit. Process was terminated cleanly by the sandbox supervisor without crashing worker services.
+                </div>
+              </div>
+            )}
 
             {/* Edge Case Diagnostic Banner */}
             {hasInsufficientInputDiagnostic && (

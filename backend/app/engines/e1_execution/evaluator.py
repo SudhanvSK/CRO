@@ -28,7 +28,7 @@ class CodeEvaluator:
             compiler = "gcc" if suffix == ".c" else "g++"
             if sys.platform == "win32" and not output_binary.suffix:
                 output_binary = output_binary.with_suffix(".exe")
-            cmd = [compiler, "-O2", "-Wall", str(source_path), "-o", str(output_binary)]
+            cmd = [compiler, "-O0", "-Wall", str(source_path), "-o", str(output_binary)]
             try:
                 proc = subprocess.run(
                     cmd, 
@@ -122,51 +122,98 @@ class CodeEvaluator:
                 logger.warning(f"Test case #{tc.case_no} expected file missing on disk: {tc.expected_path}")
 
             start_t = time.time()
+            timeout_limit = float(limits.time_limit_s)
+            deadline = start_t + timeout_limit
+            is_timeout = False
+            actual_output = ""
+            ret_code = 0
+
+            from app.engines.e1_execution.stop_confirm import stop_manager
+
             try:
-                proc = subprocess.run(
+                proc = subprocess.Popen(
                     executable_cmd,
-                    input=input_content,
+                    stdin=subprocess.PIPE if input_content else None,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     text=True,
-                    timeout=float(limits.time_limit_s),
                     cwd=str(work_dir)
                 )
+                stop_manager.register_process(job_id=attempt_id, process=proc)
+
+                # Feed input safely
+                if input_content and proc.stdin:
+                    try:
+                        proc.stdin.write(input_content)
+                        proc.stdin.flush()
+                        proc.stdin.close()
+                    except Exception:
+                        pass
+
+                last_beat = time.time()
+                while proc.poll() is None:
+                    now = time.time()
+                    # Keep worker liveness healthy so E4 never marks it lost
+                    if now - last_beat >= 1.0:
+                        heartbeat_service.record_heartbeat(session, attempt_id)
+                        last_beat = now
+
+                    # Wall-clock timeout enforcement (anti-infinite loop guard)
+                    if now > deadline:
+                        is_timeout = True
+                        logger.warning(f"Test case #{tc.case_no} exceeded time limit of {timeout_limit}s. Terminating.")
+                        stop_manager.stop_and_confirm(job_id=attempt_id)
+                        break
+
+                    time.sleep(0.05)
+
                 elapsed_ms = int((time.time() - start_t) * 1000)
-                actual_output = proc.stdout or ""
 
-                def _norm(txt: str) -> str:
-                    lines = [ln.strip() for ln in txt.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
-                    while lines and not lines[-1]:
-                        lines.pop()
-                    return "\n".join(lines)
-
-                norm_actual = _norm(actual_output)
-                norm_expected = _norm(expected_content)
-
-                if proc.returncode != 0:
-                    case_verdict = VerdictType.RUNTIME_ERROR
-                    msg = f"Runtime error: exit code {proc.returncode}"
-                elif not os.path.exists(tc.expected_path):
-                    case_verdict = VerdictType.RUNTIME_ERROR
-                    msg = f"Test case expected file missing on host: {tc.expected_path}"
-                elif norm_actual == norm_expected:
-                    case_verdict = VerdictType.ACCEPTED
-                    msg = "Outputs match exactly"
-                elif norm_expected and (
-                    norm_actual.endswith(norm_expected)
-                    or (actual_output.split() and actual_output.split()[-1] == norm_expected)
-                ):
-                    case_verdict = VerdictType.ACCEPTED
-                    msg = "Accepted (Matched target output value)"
+                if is_timeout:
+                    case_verdict = VerdictType.TIME_LIMIT_EXCEEDED
+                    msg = f"Time Limit Exceeded: Process exceeded limit of {timeout_limit}s (infinite loop guard enforced)"
                 else:
-                    case_verdict = VerdictType.WRONG_ANSWER
-                    msg = f"Output differed from expected. Expected '{norm_expected}', Got '{norm_actual}'"
+                    try:
+                        stdout_str, stderr_str = proc.communicate(timeout=0.5)
+                        actual_output = stdout_str or ""
+                    except Exception:
+                        actual_output = ""
+                    ret_code = proc.returncode
 
-            except subprocess.TimeoutExpired:
+                    def _norm(txt: str) -> str:
+                        lines = [ln.strip() for ln in txt.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+                        while lines and not lines[-1]:
+                            lines.pop()
+                        return "\n".join(lines)
+
+                    norm_actual = _norm(actual_output)
+                    norm_expected = _norm(expected_content)
+
+                    if ret_code != 0:
+                        case_verdict = VerdictType.RUNTIME_ERROR
+                        msg = f"Runtime error: exit code {ret_code}"
+                    elif not os.path.exists(tc.expected_path):
+                        case_verdict = VerdictType.RUNTIME_ERROR
+                        msg = f"Test case expected file missing on host: {tc.expected_path}"
+                    elif norm_actual == norm_expected:
+                        case_verdict = VerdictType.ACCEPTED
+                        msg = "Outputs match exactly"
+                    elif norm_expected and (
+                        norm_actual.endswith(norm_expected)
+                        or (actual_output.split() and actual_output.split()[-1] == norm_expected)
+                    ):
+                        case_verdict = VerdictType.ACCEPTED
+                        msg = "Accepted (Matched target output value)"
+                    else:
+                        case_verdict = VerdictType.WRONG_ANSWER
+                        msg = f"Output differed from expected. Expected '{norm_expected}', Got '{norm_actual}'"
+            except Exception as e:
                 elapsed_ms = int((time.time() - start_t) * 1000)
-                case_verdict = VerdictType.TIME_LIMIT_EXCEEDED
-                msg = f"Exceeded time limit of {limits.time_limit_s}s"
+                logger.error(f"Error executing testcase #{tc.case_no}: {e}")
+                case_verdict = VerdictType.RUNTIME_ERROR
+                msg = f"Execution error: {str(e)[:100]}"
+            finally:
+                stop_manager.stop_and_confirm(job_id=attempt_id)
 
             case_result = TestCaseVerdict(
                 case_no=tc.case_no,
@@ -190,6 +237,10 @@ class CodeEvaluator:
             # First non-Accepted verdict becomes overall verdict
             if case_verdict != VerdictType.ACCEPTED and overall_verdict == VerdictType.ACCEPTED:
                 overall_verdict = case_verdict
+
+            # Stop immediately on timeout to prevent waiting multiple times
+            if case_verdict == VerdictType.TIME_LIMIT_EXCEEDED:
+                break
 
         session.commit()
         return overall_verdict, case_verdicts

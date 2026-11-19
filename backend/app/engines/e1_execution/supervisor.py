@@ -140,7 +140,9 @@ class WorkerSupervisor:
                         limits=limits,
                         work_dir=work_dir
                     )
-                    if verdict != VerdictType.ACCEPTED:
+                    if verdict == VerdictType.TIME_LIMIT_EXCEEDED:
+                        end_reason = TerminationReason.TIMEOUT
+                    elif verdict != VerdictType.ACCEPTED:
                         end_reason = TerminationReason.ERROR
 
             else:
@@ -252,6 +254,10 @@ class WorkerSupervisor:
                             if stderr_file.exists():
                                 with open(stderr_file, "r", encoding="utf-8", errors="replace") as f:
                                     stderr_text = f.read()
+
+                            if end_reason == TerminationReason.TIMEOUT:
+                                timeout_msg = f"[Execution Terminated] Time Limit Exceeded: Process exceeded the time limit of {limits.time_limit_s}s (infinite loop guard enforced)."
+                                stderr_text = f"{stderr_text}\n\n{timeout_msg}".strip() if stderr_text else timeout_msg
 
                             # Helpful automated edge case input diagnostic
                             if stderr_text and any(err in stderr_text for err in [
