@@ -61,7 +61,7 @@ def init_db(engine=sync_engine):
     Creates all tables and seeds authoritative resource rows and workload types if not present.
     """
     Base.metadata.create_all(bind=engine)
-    # Ensure backwards compatibility for client_ip column on existing tables
+    # Ensure backwards compatibility for schema changes on existing tables
     try:
         with engine.begin() as conn:
             from sqlalchemy import text
@@ -71,6 +71,13 @@ def init_db(engine=sync_engine):
                 cols = [row[1] for row in res.fetchall()]
                 if "client_ip" not in cols:
                     conn.execute(text("ALTER TABLE jobs ADD COLUMN client_ip VARCHAR(64) DEFAULT '127.0.0.1'"))
+                
+                res_ls = conn.execute(text("PRAGMA table_info(lab_sessions)"))
+                cols_ls = [row[1] for row in res_ls.fetchall()]
+                if "cpu_milli" not in cols_ls:
+                    conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN cpu_milli INTEGER DEFAULT 2000"))
+                if "ram_mib" not in cols_ls:
+                    conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN ram_mib INTEGER DEFAULT 2048"))
     except Exception:
         pass
     with Session(engine) as session:
@@ -242,36 +249,133 @@ def init_db(engine=sync_engine):
                 )
             )
 
-        # 5. Initialize Default Problem & Test Cases (E1)
-        prob_count = session.query(Problem).count()
-        if prob_count == 0:
-            p1 = Problem(
-                problem_id=1,
-                created_by="faculty1",
-                title="Addition of Two Numbers",
-                description="Read two space-separated integers from standard input and print their sum.",
-                time_limit_ms=2000,
-                memory_limit_mib=256
-            )
-            session.add(p1)
-            session.flush()
+        # 5. Initialize Default Problems & Test Cases (E1) - 10 Standard Problems
+        from pathlib import Path
+        storage_root = Path("storage/problems").resolve()
+        storage_root.mkdir(parents=True, exist_ok=True)
 
-            base_storage = os.path.abspath("storage/problems/1")
-            tc1 = TestCase(
-                problem_id=1,
-                case_no=1,
-                input_path=os.path.join(base_storage, "case1_in.txt"),
-                expected_path=os.path.join(base_storage, "case1_out.txt"),
-                is_sample=True
-            )
-            tc2 = TestCase(
-                problem_id=1,
-                case_no=2,
-                input_path=os.path.join(base_storage, "case2_in.txt"),
-                expected_path=os.path.join(base_storage, "case2_out.txt"),
-                is_sample=False
-            )
-            session.add_all([tc1, tc2])
+        standard_problems = [
+            {
+                "problem_id": 1,
+                "title": "Addition of Two Numbers",
+                "description": "Read two space-separated integers from standard input and print their sum.",
+                "time_limit_ms": 2000,
+                "memory_limit_mib": 256,
+                "cases": [("4 7", "11"), ("150 350", "500"), ("22 3", "25")]
+            },
+            {
+                "problem_id": 2,
+                "title": "Maximum of Three Numbers",
+                "description": "Read three space-separated integers from standard input and print the maximum value.",
+                "time_limit_ms": 2000,
+                "memory_limit_mib": 256,
+                "cases": [("3 7 5", "7"), ("100 25 80", "100"), ("-5 -1 -9", "-1")]
+            },
+            {
+                "problem_id": 3,
+                "title": "Check Even or Odd",
+                "description": "Read a single integer from standard input. Print 'Even' if it is divisible by 2, otherwise print 'Odd'.",
+                "time_limit_ms": 2000,
+                "memory_limit_mib": 256,
+                "cases": [("4", "Even"), ("7", "Odd"), ("0", "Even")]
+            },
+            {
+                "problem_id": 4,
+                "title": "Factorial of a Number",
+                "description": "Read a non-negative integer N (0 <= N <= 12) from standard input and print its factorial (N!).",
+                "time_limit_ms": 2000,
+                "memory_limit_mib": 256,
+                "cases": [("5", "120"), ("0", "1"), ("4", "24")]
+            },
+            {
+                "problem_id": 5,
+                "title": "Reverse a String",
+                "description": "Read a single word string from standard input and print the reversed string.",
+                "time_limit_ms": 2000,
+                "memory_limit_mib": 256,
+                "cases": [("hello", "olleh"), ("orchestrator", "rotartsehcro"), ("radar", "radar")]
+            },
+            {
+                "problem_id": 6,
+                "title": "Sum of Digits",
+                "description": "Read a positive integer from standard input and print the sum of its decimal digits.",
+                "time_limit_ms": 2000,
+                "memory_limit_mib": 256,
+                "cases": [("1234", "10"), ("99", "18"), ("505", "10")]
+            },
+            {
+                "problem_id": 7,
+                "title": "Palindrome Number Checker",
+                "description": "Read an integer from standard input. Print 'true' if the integer reads the same forwards and backwards, else 'false'.",
+                "time_limit_ms": 2000,
+                "memory_limit_mib": 256,
+                "cases": [("121", "true"), ("123", "false"), ("1221", "true")]
+            },
+            {
+                "problem_id": 8,
+                "title": "Count Vowels in a Word",
+                "description": "Read a single lowercase word from standard input and print the count of vowels (a, e, i, o, u).",
+                "time_limit_ms": 2000,
+                "memory_limit_mib": 256,
+                "cases": [("apple", "2"), ("rhythm", "0"), ("education", "5")]
+            },
+            {
+                "problem_id": 9,
+                "title": "Multiplication Table (First 5 Multiples)",
+                "description": "Read an integer N from standard input and print its first 5 multiples (N*1 to N*5) separated by a space.",
+                "time_limit_ms": 2000,
+                "memory_limit_mib": 256,
+                "cases": [("3", "3 6 9 12 15"), ("7", "7 14 21 28 35"), ("10", "10 20 30 40 50")]
+            },
+            {
+                "problem_id": 10,
+                "title": "Leap Year Checker",
+                "description": "Read a calendar year as an integer from standard input. Print 'Leap Year' if it is a leap year, otherwise print 'Not a Leap Year'.",
+                "time_limit_ms": 2000,
+                "memory_limit_mib": 256,
+                "cases": [("2024", "Leap Year"), ("1900", "Not a Leap Year"), ("2000", "Leap Year")]
+            },
+        ]
+
+        for pdata in standard_problems:
+            pid = pdata["problem_id"]
+            prob_dir = storage_root / str(pid)
+            prob_dir.mkdir(parents=True, exist_ok=True)
+
+            prob = session.query(Problem).filter(Problem.problem_id == pid).first()
+            if not prob:
+                prob = Problem(
+                    problem_id=pid,
+                    created_by="faculty1",
+                    title=pdata["title"],
+                    description=pdata["description"],
+                    time_limit_ms=pdata["time_limit_ms"],
+                    memory_limit_mib=pdata["memory_limit_mib"]
+                )
+                session.add(prob)
+                session.flush()
+
+            for idx, (inp, out) in enumerate(pdata["cases"], start=1):
+                in_path = prob_dir / f"case{idx}_in.txt"
+                out_path = prob_dir / f"case{idx}_out.txt"
+                if not in_path.exists():
+                    in_path.write_text(inp.strip() + "\n", encoding="utf-8")
+                if not out_path.exists():
+                    out_path.write_text(out.strip() + "\n", encoding="utf-8")
+
+                tc = session.query(TestCase).filter(
+                    TestCase.problem_id == pid,
+                    TestCase.case_no == idx
+                ).first()
+                if not tc:
+                    tc = TestCase(
+                        problem_id=pid,
+                        case_no=idx,
+                        input_path=str(in_path.resolve()),
+                        expected_path=str(out_path.resolve()),
+                        is_sample=(idx == 1)
+                    )
+                    session.add(tc)
 
         # 6. Ensure Demonstration Workloads for Student B & Student C
         from datetime import datetime as dt, timezone, timedelta

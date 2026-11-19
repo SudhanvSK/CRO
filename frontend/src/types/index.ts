@@ -144,6 +144,23 @@ export interface LabSessionItem {
   opens_at: string;
   closes_at: string;
   is_active: boolean;
+  cpu_milli?: number;
+  ram_mib?: number;
+}
+
+export interface ActiveLabSessionAllocation {
+  lab_session_id: number;
+  title: string;
+  kind: string;
+  cpu_milli: number;
+  ram_mib: number;
+}
+
+export interface ResourcesResponseData {
+  resources: ResourcePool[];
+  active_lab_sessions?: ActiveLabSessionAllocation[];
+  session_allocated_cpu?: number;
+  session_allocated_ram?: number;
 }
 
 export interface WebSocketEvent<T = any> {

@@ -53,6 +53,8 @@ class LabSession(Base):
     kind: Mapped[str] = mapped_column(String(16), nullable=False) # 'exam', 'lab'
     opens_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     closes_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    cpu_milli: Mapped[int] = mapped_column(Integer, default=2000, nullable=False)
+    ram_mib: Mapped[int] = mapped_column(Integer, default=2048, nullable=False)
 
     __table_args__ = (
         CheckConstraint("kind IN ('exam', 'lab')", name="chk_lab_session_kind"),

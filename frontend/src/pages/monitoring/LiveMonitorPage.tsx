@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ResourcePool, QueueStatus, WebSocketEvent, JobSummary } from '../../types';
+import { ResourcePool, QueueStatus, WebSocketEvent, JobSummary, ActiveLabSessionAllocation } from '../../types';
 import { api } from '../../services/api';
 import { wsService } from '../../services/websocket';
 import { ResourceGauge } from '../../components/common/ResourceGauge';
@@ -18,7 +18,8 @@ import {
   CheckCircle2,
   Clock,
   Sliders,
-  Check
+  Check,
+  Calendar
 } from 'lucide-react';
 
 export const LiveMonitorPage: React.FC = () => {
@@ -26,6 +27,9 @@ export const LiveMonitorPage: React.FC = () => {
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
   const [systemInfo, setSystemInfo] = useState<any>(null);
   const [jobs, setJobs] = useState<JobSummary[]>([]);
+  const [activeSessions, setActiveSessions] = useState<ActiveLabSessionAllocation[]>([]);
+  const [sessionAllocatedCpu, setSessionAllocatedCpu] = useState<number>(0);
+  const [sessionAllocatedRam, setSessionAllocatedRam] = useState<number>(0);
   const [activeEngineTab, setActiveEngineTab] = useState<'all' | 'e1' | 'e2' | 'e3' | 'e4'>('all');
   const [eventLogs, setEventLogs] = useState<Array<{ id: string; type: string; text: string; time: string }>>([]);
   const [reconciling, setReconciling] = useState(false);
@@ -41,6 +45,9 @@ export const LiveMonitorPage: React.FC = () => {
         api.listJobs({ limit: 15 }).catch(() => ({ total: 0, jobs: [] })),
       ]);
       setResources(resData.resources || []);
+      setActiveSessions(resData.active_lab_sessions || []);
+      setSessionAllocatedCpu(resData.session_allocated_cpu || 0);
+      setSessionAllocatedRam(resData.session_allocated_ram || 0);
       setQueueStatus(qData);
       if (sysData) setSystemInfo(sysData);
       setJobs(jobsData.jobs || []);
@@ -236,6 +243,45 @@ export const LiveMonitorPage: React.FC = () => {
       {/* ======================================================== */}
       {activeEngineTab === 'all' && (
         <div className="space-y-6 animate-in fade-in duration-150">
+          {/* Active Scheduled Session Dynamic Allocation Banner */}
+          {activeSessions.length > 0 && (
+            <div className="p-4 rounded-xl bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-sky-500/10 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
+                  <Calendar className="w-5 h-5 animate-pulse" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-100 dark:text-slate-100 text-slate-900">
+                      Active Scheduled Lab / Exam Session Allocation
+                    </span>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                      Dynamic Cluster Reservation
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-300 dark:text-slate-300 text-slate-600 mt-1 flex flex-wrap gap-y-1">
+                    {activeSessions.map((s) => (
+                      <span key={s.lab_session_id} className="mr-3">
+                        <strong className="text-indigo-400">{s.title}</strong> ({s.kind.toUpperCase()}):{' '}
+                        <span className="font-mono text-sky-400">{(s.cpu_milli / 1000).toFixed(1)} Cores ({s.cpu_milli}m)</span> •{' '}
+                        <span className="font-mono text-purple-400">{(s.ram_mib / 1024).toFixed(1)} GB ({s.ram_mib} MiB)</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs font-mono self-start sm:self-auto">
+                <div className="px-3 py-1.5 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-indigo-300">
+                  Reserved CPU: <strong className="text-white">{sessionAllocatedCpu}m</strong>
+                </div>
+                <div className="px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-300">
+                  Reserved RAM: <strong className="text-white">{sessionAllocatedRam} MiB</strong>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Real-Time Live Cluster KPI Metrics Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
             <div className="glass-card p-3.5 border border-white/5 dark:border-white/5 border-slate-200">
@@ -755,6 +801,21 @@ export const LiveMonitorPage: React.FC = () => {
                 </span>
               </div>
               <span className="font-mono text-[10px] text-emerald-400">Verified Timestamp: {formatTime24IST(new Date())}</span>
+            </div>
+          )}
+
+          {/* Active Scheduled Session Allocation Info in E3 */}
+          {activeSessions.length > 0 && (
+            <div className="p-4 rounded-xl bg-purple-500/10 border border-purple-500/30 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-purple-300">
+                <Calendar className="w-4 h-4 text-purple-400" />
+                <span>
+                  <strong>Scheduled Session Resource Reservation Active:</strong> {sessionAllocatedCpu}m CPU and {sessionAllocatedRam} MiB RAM currently dynamically reserved from allocatable pool for active faculty sessions.
+                </span>
+              </div>
+              <span className="font-mono text-[10px] text-purple-400 bg-purple-500/20 px-2.5 py-1 rounded-lg">
+                Dynamic Allocation Shield Active
+              </span>
             </div>
           )}
 

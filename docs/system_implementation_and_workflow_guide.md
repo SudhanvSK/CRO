@@ -25,6 +25,7 @@
    - [Example 6: User-Initiated Job Cancellation](#example-6-user-initiated-job-cancellation)
 6. [Exhaustive Edge Cases & Failure Handling](#6-exhaustive-edge-cases--failure-handling)
 7. [System Verification & Quick Reference Cheat Sheet](#7-system-verification--quick-reference-cheat-sheet)
+8. [The Standard 10-Problem Benchmark Suite](#8-the-standard-10-problem-benchmark-suite)
 
 ---
 
@@ -96,17 +97,25 @@ Rather than creating fragile, complex microservices with external dependencies l
 * **Authoritative Code Location:** `backend/app/engines/e1_execution/`
 * **Core Responsibilities:**
   1. **Workspace Sandboxing:** Creates isolated temporary working directories for each execution attempt (`attempts/sb_<attempt_id>`).
-  2. **Multi-Language Compilation:** Invokes compilers (e.g., `gcc -O2 -Wall`) with strict timeouts. Captures compilation errors (`CE`) and returns stderr diagnostics.
-  3. **Process Supervision:** Spawns worker processes using Python's subprocess pipeline, redirecting standard input/output streams to isolated log files.
+  2. **Multi-Language Compilation & Execution Pipeline:**
+     - Supports **Python 3.13**, **C11 (`gcc`)**, **C++17 (`g++`)**, and **Java 21 (`javac`/`java`)**.
+     - Automated compilation with standard compiler flags (e.g. `g++ -std=c++17 -O2 -Wall`) and strict compilation timeouts.
+     - Fast I/O templates and standard problem runner integration.
+  3. **Real OS Process ID (PID) & Host Telemetry:**
+     - Spawns worker processes using Python's subprocess pipeline, capturing the actual operating system Process ID (`process_pid`) and the execution host name (`execution_host`).
+     - Telemetry is recorded in the `attempts` table and broadcast live via WebSockets, allowing students and evaluators to verify the exact host process executing each attempt.
   4. **Code Evaluation & Verdict Assignment:** Evaluates submitted solutions against faculty test cases, reporting:
      - `ACCEPTED` (`AC`): All outputs match expected references exactly within limits.
      - `WRONG_ANSWER` (`WA`): Output diverges from reference.
      - `TIME_LIMIT_EXCEEDED` (`TLE`): Wall-clock time limit breached.
      - `RUNTIME_ERROR` (`RE`): Non-zero exit code (e.g., divide-by-zero, segfault).
      - `COMPILATION_ERROR` (`CE`): Compilation stage failed.
-  5. **Deterministic Stop-and-Confirm Protocol:** When a job must be stopped (e.g., timeout, cancellation, or crash recovery), `StopAndConfirmManager` applies:
-     $$\text{SIGTERM} \longrightarrow \text{2.0s Grace Period} \longrightarrow \text{SIGKILL} \longrightarrow \text{poll() verification}$$
-     This guarantees no orphan or zombie processes remain on the host.
+  5. **Infinite Loop & Hard Timeout Enforcement (No Worker Crashes):**
+     - When student code contains runaway infinite loops (e.g. `while(a--) { a++; }`), the execution thread breaches the problem time limit (`time_limit_ms`).
+     - E1 detects the hard timeout and invokes `StopAndConfirmManager`:
+       $$\text{SIGTERM} \longrightarrow \text{2.0s Grace Period} \longrightarrow \text{SIGKILL} \longrightarrow \text{Process Tree Cleanup}$$
+     - On Windows, process termination cascades through the JobObject or taskkill process tree (`/PID <pid> /T /F`). On Linux/POSIX, process groups receive `SIGKILL`.
+     - The worker stays fully healthy, records a clean `TIME_LIMIT_EXCEEDED` (`TLE`) verdict with execution duration, and releases all locked capacity. The worker process never hangs, crashes, or registers a spurious worker failure.
 
 ---
 
@@ -114,12 +123,12 @@ Rather than creating fragile, complex microservices with external dependencies l
 * **Authoritative Code Location:** `backend/app/engines/e2_scheduling/`
 * **Core Responsibilities:**
   1. **Workload Validation:** Validates requested limits against strict physical bounds before queue entry (CPU: $100\text{m} \le c \le 8000\text{m}$; RAM: $64\text{ MiB} \le r \le 16384\text{ MiB}$; VRAM: $0 \le v \le 16384\text{ MiB}$; Time: $1\text{s} \le t \le 300\text{s}$).
-  2. **Need Class Derivation:** Computes priority levels from $1$ (highest) to $5$ (lowest):
-     - **Class 1 (Exam):** Urgent active examinations or evaluated laboratory sessions.
-     - **Class 2 (Lab):** Normal assigned lab coursework.
-     - **Class 3 (Practice):** Ad-hoc student problem-solving and self-study.
-     - **Class 4 (Batch):** Long-running data processing and batch scripts.
-     - **Class 5 (Background):** Unscheduled background tasks.
+  2. **Automated Need Class Derivation:**
+     - **Class 1 (Evaluation & Examination):** Highest priority. Assigned automatically to formal problem evaluation submissions (`problem_id` specified) and active exam sessions.
+     - **Class 2 (Interactive Sandbox & Practice):** Standard priority. Assigned to ad-hoc interactive code runs (`problem_id` null) and regular lab session practice.
+     - **Class 3 (Compute & GPU Workload):** Computational simulations, batch scientific computing, and GPU tasks.
+     - **Class 4 (Memory Analytics):** High-memory batch analysis and data pipelines.
+     - **Class 5 (Background / Low Priority):** Unscheduled, opportunistic background tasks.
   3. **Dual-Queue Architecture:**
      - **FIFO Deque:** Used for strict First-Come, First-Served (`FCFS`) scheduling.
      - **Priority Min-Heap:** Used for `Priority by Need` scheduling, ordering candidates by `(need_class, submitted_at, job_id)`.
@@ -140,10 +149,23 @@ Rather than creating fragile, complex microservices with external dependencies l
      - **RAM:** 131,072 MiB (128 GiB) total $\to$ 13,108 MiB reserved $\to$ **117,964 MiB allocatable**.
      - **GPU 0:** 16,384 MiB total $\to$ 1,639 MiB reserved $\to$ **14,745 MiB allocatable**.
      - **GPU 1:** 16,384 MiB total $\to$ 1,639 MiB reserved $\to$ **14,745 MiB allocatable**.
-  3. **Integer Accounting:** All resources use whole integer units (`cpu_milli`, `ram_mib`, `vram_mib`). Floating-point arithmetic is forbidden to prevent precision drift.
-  4. **Single-GPU Non-Splitting Rule:**
-     GPU memory cannot be fragmented across multiple physical GPUs. A job requesting 8,000 MiB VRAM must fit entirely on GPU 0 or GPU 1. E3 uses a **Best-Fit Algorithm** that picks the GPU with the smallest remaining VRAM that still satisfies the request, minimizing memory fragmentation.
-  5. **13-Step Atomic Allocation Transaction:**
+  3. **Scheduled Lab Session Dynamic Resource Accounting:**
+     - Faculty can schedule lab sessions and examinations while specifying the exact compute capacity required for the cohort.
+     - **Resource Presets:**
+       - *Standard Lab:* 2,000m CPU (2.0 cores) • 2,048 MiB RAM
+       - *Intermediate Exam:* 4,000m CPU (4.0 cores) • 4,096 MiB RAM
+       - *Heavy Compute Lab:* 8,000m CPU (8.0 cores) • 8,192 MiB RAM
+       - *Data Science & AI Lab:* 12,000m CPU (12.0 cores) • 16,384 MiB RAM
+       - *High-Performance Cluster:* 16,000m CPU (16.0 cores) • 20,480 MiB RAM
+       - *Custom:* Arbitrary faculty-specified CPU ($500\text{m} \le c \le 32,000\text{m}$) and RAM ($256\text{ MiB} \le r \le 65,536\text{ MiB}$).
+     - **Dynamic Accounting in E3:**
+       During the active time window ($\text{opens\_at} \le \text{now} \le \text{closes\_at}$), E3 dynamically aggregates all active session allocations and incorporates them into the authoritative resource pool:
+       $$\text{Free Capacity} = \text{Total Capacity} - \text{Host Reserve} - \sum \text{Job Allocations} - \sum \text{Active Session Allocations}$$
+       This dynamically shields resources for the scheduled session, preventing lower-priority cluster jobs from over-subscribing the host. As soon as the session window expires, the allocation drops automatically, restoring full free pool capacity.
+  4. **Integer Accounting:** All resources use whole integer units (`cpu_milli`, `ram_mib`, `vram_mib`). Floating-point arithmetic is forbidden to prevent precision drift.
+  5. **Single-GPU Non-Splitting Rule:**
+     GPU memory cannot be fragmented across multiple physical GPUs. E3 uses a **Best-Fit Algorithm** that picks the GPU with the smallest remaining VRAM that still satisfies the request, minimizing memory fragmentation.
+  6. **13-Step Atomic Allocation Transaction:**
      Prevents over-allocation and deadlocks during concurrent job submissions:
      1. Begin database transaction.
      2. Identify required resource rows (CPU, RAM, and suitable GPU).
@@ -159,9 +181,9 @@ Rather than creating fragile, complex microservices with external dependencies l
      11. Transition job state to `ALLOCATED`.
      12. Commit transaction.
      13. Broadcast telemetry event.
-  6. **11-Step Idempotent Release Transaction:**
+  7. **11-Step Idempotent Release Transaction:**
      Guarantees that repeated or concurrent release requests for the same job will never subtract capacity twice (`ALREADY_RELEASED` guard).
-  7. **Capacity Drift Reconciliation:**
+  8. **Capacity Drift Reconciliation:**
      Includes a periodic audit engine (`reconcile_allocations()`) that sums active `allocation_items` and compares them against `resources.allocated`, repairing any discrepancy automatically.
 
 ---
@@ -189,6 +211,13 @@ Rather than creating fragile, complex microservices with external dependencies l
      - **Step 4:** If `retry_count < 2`, increment `retry_count` and requeue the job in E2 while **preserving its original submission timestamp** (so it doesn't lose its priority position). If retries are exhausted, permanently mark the job as failed.
   5. **Host Health Guard:**
      Inspects host available RAM every 5.0 seconds. If host physical memory drops below 512 MiB, admission is paused automatically.
+  6. **Real Hardware Discovery & Client IP Tracking:**
+     - Probes physical server host capabilities using `hardware_detector` (CPU model, core count, actual physical RAM, discrete NVIDIA GPU presence, and protected host reserve).
+     - Dynamically discovers and surfaces the Central Server LAN IP (`lan_ip:8000`) for seamless network deployment across laptops.
+     - Captures and records the client IP (`client_ip`) from HTTP request headers (`X-Forwarded-For` or socket connection) on every submitted job, displaying client IP provenance across monitoring and audit views.
+  7. **24-Hour IST Time Synchronization Architecture:**
+     - Backend guarantees all timestamps (`submitted_at`, `admitted_at`, `opens_at`, `closes_at`, `event_time`) are persisted and emitted in strict UTC ISO-8601 format with trailing `Z`.
+     - Frontend formatters (`formatTime24IST`, `formatDateTime24IST`, `normalizeDate`) parse UTC inputs and render deterministic 24-hour IST timestamps (`HH:mm:ss` or `YYYY-MM-DD HH:mm`) synchronized with local system clocks, omitting ambiguous "IST" text labels for clean visual presentation.
 
 ---
 
@@ -823,4 +852,35 @@ python scripts/verify_postgres_concurrency.py
 3. **4-Engine Tabs:** Click through `E1: Execution`, `E2: Scheduling`, `E3: Allocation`, and `E4: Recovery` on the Live Monitor page.
 4. **Live Event Stream Ticker:** Shows sub-2s WebSocket event messages sliding in at the bottom right.
 5. **Client IP Tracking:** Open Job Details to demonstrate that the server records and displays the IP address of the laptop that submitted each workload.
+6. **Active Lab Session Dynamic Reservation:** Observe the live allocation banner in the Live Monitor dynamically shielding CPU and RAM when a scheduled session window is active.
+7. **Precise 24-Hour Synchronization:** All submitted and completed timestamps match the physical system clock in 24-hour format.
+
+---
+
+## 8. The Standard 10-Problem Benchmark Suite
+
+To facilitate reproducible academic evaluations and demonstrations without complex external coding problem imports, the Orchestrator seeds a standardized suite of **10 clean, introductory programming problems**. Each problem contains exactly **3 test cases** (1 public sample case and 2 evaluation test cases) persisted both in the relational database (`problems`, `test_cases`) and as clean text files under `storage/problems/<id>/case<n>_in.txt` and `case<n>_out.txt`.
+
+| Problem ID | Title | Description | Time / RAM Limit | Test Case 1 (Sample) | Test Case 2 | Test Case 3 |
+|---|---|---|---|---|---|---|
+| **#1** | **Addition of Two Numbers** | Read two space-separated integers and print their sum. | $2,000\text{ ms}$ / $256\text{ MiB}$ | `4 7` $\to$ `11` | `150 350` $\to$ `500` | `22 3` $\to$ `25` |
+| **#2** | **Maximum of Three Numbers** | Read three space-separated integers and print the maximum. | $2,000\text{ ms}$ / $256\text{ MiB}$ | `3 7 5` $\to$ `7` | `100 25 80` $\to$ `100` | `-5 -1 -9` $\to$ `-1` |
+| **#3** | **Check Even or Odd** | Read an integer; print `Even` if divisible by 2, else `Odd`. | $2,000\text{ ms}$ / $256\text{ MiB}$ | `4` $\to$ `Even` | `7` $\to$ `Odd` | `0` $\to$ `Even` |
+| **#4** | **Factorial of a Number** | Read non-negative integer $N$ ($0 \le N \le 12$); print $N!$. | $2,000\text{ ms}$ / $256\text{ MiB}$ | `5` $\to$ `120` | `0` $\to$ `1` | `4` $\to$ `24` |
+| **#5** | **Reverse a String** | Read a single word and print the reversed string. | $2,000\text{ ms}$ / $256\text{ MiB}$ | `hello` $\to$ `olleh` | `orchestrator` $\to$ `rotartsehcro` | `radar` $\to$ `radar` |
+| **#6** | **Sum of Digits** | Read a positive integer and print the sum of its digits. | $2,000\text{ ms}$ / $256\text{ MiB}$ | `1234` $\to$ `10` | `99` $\to$ `18` | `505` $\to$ `10` |
+| **#7** | **Palindrome Number Checker** | Read an integer; print `true` if palindrome, else `false`. | $2,000\text{ ms}$ / $256\text{ MiB}$ | `121` $\to$ `true` | `123` $\to$ `false` | `1221` $\to$ `true` |
+| **#8** | **Count Vowels in a Word** | Read lowercase word; print count of vowels (`a, e, i, o, u`). | $2,000\text{ ms}$ / $256\text{ MiB}$ | `apple` $\to$ `2` | `rhythm` $\to$ `0` | `education` $\to$ `5` |
+| **#9** | **Multiplication Table (First 5)** | Read integer $N$; print $N \times 1$ through $N \times 5$ space-separated. | $2,000\text{ ms}$ / $256\text{ MiB}$ | `3` $\to$ `3 6 9 12 15` | `7` $\to$ `7 14 21 28 35` | `10` $\to$ `10 20 30 40 50` |
+| **#10** | **Leap Year Checker** | Read calendar year; print `Leap Year` or `Not a Leap Year`. | $2,000\text{ ms}$ / $256\text{ MiB}$ | `2024` $\to$ `Leap Year` | `1900` $\to$ `Not a Leap Year` | `2000` $\to$ `Leap Year` |
+
+### Multi-Language Solution Compatibility
+All 10 benchmark problems are tested and verified with standard solutions across all four supported languages:
+- **Python 3.13:** e.g. `a, b = map(int, input().split()); print(a + b)`
+- **C11 (`gcc`):** e.g. `scanf("%d %d", &a, &b); printf("%d\n", a + b);`
+- **C++17 (`g++`):** e.g. `cin >> a >> b; cout << a + b << "\n";`
+- **Java 21 (`OpenJDK`):** e.g. `Scanner sc = new Scanner(System.in); int a = sc.nextInt(), b = sc.nextInt(); System.out.println(a + b);`
+
+All runner templates feature normalized newline stripping (`strip()`), preventing whitespace mismatches from causing false `Wrong Answer` verdicts.
+
 

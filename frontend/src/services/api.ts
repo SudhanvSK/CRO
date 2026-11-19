@@ -2,11 +2,11 @@ import {
   User,
   JobSummary,
   JobDetail,
-  ResourcePool,
   QueueStatus,
   ProblemSummary,
   ProblemDetail,
-  LabSessionItem
+  LabSessionItem,
+  ResourcesResponseData
 } from '../types';
 
 const API_BASE = '/api';
@@ -141,8 +141,8 @@ class ApiService {
   }
 
   // --- Resources ---
-  async getResources(): Promise<{ resources: ResourcePool[] }> {
-    return this.request<{ resources: ResourcePool[] }>('/resources');
+  async getResources(): Promise<ResourcesResponseData> {
+    return this.request<ResourcesResponseData>('/resources');
   }
 
   // --- Queue ---
@@ -319,6 +319,8 @@ class ApiService {
     kind: 'exam' | 'lab';
     opens_at: string;
     closes_at: string;
+    cpu_milli?: number;
+    ram_mib?: number;
   }): Promise<LabSessionItem> {
     return this.request('/lab-sessions', {
       method: 'POST',
@@ -331,6 +333,8 @@ class ApiService {
     kind?: 'exam' | 'lab';
     opens_at?: string;
     closes_at?: string;
+    cpu_milli?: number;
+    ram_mib?: number;
   }): Promise<LabSessionItem> {
     return this.request(`/lab-sessions/${sessionId}`, {
       method: 'PUT',

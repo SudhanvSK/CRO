@@ -46,8 +46,7 @@ storage/runs/**
 !storage/runs/.gitkeep
 storage/submissions/**
 !storage/submissions/.gitkeep
-storage/problems/**
-!storage/problems/.gitkeep
+# storage/problems/ is tracked for standard test cases
 
 # OS & IDE
 .DS_Store

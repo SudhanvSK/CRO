@@ -18,6 +18,23 @@ import {
   X
 } from 'lucide-react';
 
+interface ResourcePreset {
+  id: string;
+  name: string;
+  cpu_milli: number;
+  ram_mib: number;
+  description: string;
+}
+
+const RESOURCE_PRESETS: ResourcePreset[] = [
+  { id: 'standard', name: 'Standard Lab', cpu_milli: 2000, ram_mib: 2048, description: '2.0 Cores CPU • 2 GB RAM (Basic coding/scripting)' },
+  { id: 'exam', name: 'Intermediate Exam', cpu_milli: 4000, ram_mib: 4096, description: '4.0 Cores CPU • 4 GB RAM (Medium multi-threading / tests)' },
+  { id: 'heavy', name: 'Heavy Compute Lab', cpu_milli: 8000, ram_mib: 8192, description: '8.0 Cores CPU • 8 GB RAM (Complex algorithms / large sets)' },
+  { id: 'ai', name: 'Data Science & AI Lab', cpu_milli: 12000, ram_mib: 16384, description: '12.0 Cores CPU • 16 GB RAM (Heavy matrix / ML workflows)' },
+  { id: 'cluster', name: 'High-Performance Cluster', cpu_milli: 16000, ram_mib: 20480, description: '16.0 Cores CPU • 20 GB RAM (Peak concurrent cluster batch)' },
+  { id: 'custom', name: 'Custom Resource Specification...', cpu_milli: 2000, ram_mib: 2048, description: 'Manually specify custom CPU and RAM limits' }
+];
+
 export const FacultyDashboard: React.FC = () => {
   const [problems, setProblems] = useState<ProblemSummary[]>([]);
   const [labSessions, setLabSessions] = useState<LabSessionItem[]>([]);
@@ -80,6 +97,18 @@ export const FacultyDashboard: React.FC = () => {
   const [sessionKind, setSessionKind] = useState<'exam' | 'lab'>('exam');
   const [opensAt, setOpensAt] = useState<string>(getInitialStartTime);
   const [closesAt, setClosesAt] = useState<string>(getInitialEndTime);
+  const [sessionResourcePreset, setSessionResourcePreset] = useState<string>('standard');
+  const [sessionCpuMilli, setSessionCpuMilli] = useState<number>(2000);
+  const [sessionRamMib, setSessionRamMib] = useState<number>(2048);
+
+  const handlePresetChange = (presetId: string) => {
+    setSessionResourcePreset(presetId);
+    const found = RESOURCE_PRESETS.find((p) => p.id === presetId);
+    if (found && presetId !== 'custom') {
+      setSessionCpuMilli(found.cpu_milli);
+      setSessionRamMib(found.ram_mib);
+    }
+  };
 
   // New Problem State
   const [probTitle, setProbTitle] = useState('');
@@ -97,6 +126,18 @@ export const FacultyDashboard: React.FC = () => {
   const [editSessionKind, setEditSessionKind] = useState<'exam' | 'lab'>('exam');
   const [editOpensAt, setEditOpensAt] = useState('');
   const [editClosesAt, setEditClosesAt] = useState('');
+  const [editSessionResourcePreset, setEditSessionResourcePreset] = useState<string>('standard');
+  const [editSessionCpuMilli, setEditSessionCpuMilli] = useState<number>(2000);
+  const [editSessionRamMib, setEditSessionRamMib] = useState<number>(2048);
+
+  const handleEditPresetChange = (presetId: string) => {
+    setEditSessionResourcePreset(presetId);
+    const found = RESOURCE_PRESETS.find((p) => p.id === presetId);
+    if (found && presetId !== 'custom') {
+      setEditSessionCpuMilli(found.cpu_milli);
+      setEditSessionRamMib(found.ram_mib);
+    }
+  };
   const [editingTestCase, setEditingTestCase] = useState<{
     problemId: number;
     case_no: number;
@@ -302,6 +343,17 @@ export const FacultyDashboard: React.FC = () => {
     setEditSessionKind(s.kind as any);
     setEditOpensAt(toLocalInputString(s.opens_at));
     setEditClosesAt(toLocalInputString(s.closes_at));
+
+    const matchedPreset = RESOURCE_PRESETS.find(
+      (p) => p.id !== 'custom' && p.cpu_milli === s.cpu_milli && p.ram_mib === s.ram_mib
+    );
+    if (matchedPreset) {
+      setEditSessionResourcePreset(matchedPreset.id);
+    } else {
+      setEditSessionResourcePreset('custom');
+    }
+    setEditSessionCpuMilli(s.cpu_milli || 2000);
+    setEditSessionRamMib(s.ram_mib || 2048);
   };
 
   const handleCreateSession = async (e: React.FormEvent) => {
@@ -334,11 +386,16 @@ export const FacultyDashboard: React.FC = () => {
         kind: sessionKind,
         opens_at: startISO,
         closes_at: endISO,
+        cpu_milli: sessionCpuMilli,
+        ram_mib: sessionRamMib,
       });
       setMessage(`Lab session '${sessionTitle}' scheduled successfully!`);
       setSessionTitle('');
       setOpensAt(getInitialStartTime());
       setClosesAt(getInitialEndTime());
+      setSessionResourcePreset('standard');
+      setSessionCpuMilli(2000);
+      setSessionRamMib(2048);
       loadData();
     } catch (err: any) {
       setError(err.message || 'Failed to create lab session');
@@ -377,6 +434,8 @@ export const FacultyDashboard: React.FC = () => {
         kind: editSessionKind,
         opens_at: startISO,
         closes_at: endISO,
+        cpu_milli: editSessionCpuMilli,
+        ram_mib: editSessionRamMib,
       });
       setMessage(`Session #${editingSession.lab_session_id} updated successfully`);
       setEditingSession(null);
@@ -621,6 +680,67 @@ export const FacultyDashboard: React.FC = () => {
                   )}
                 </div>
 
+                {/* Resource Allocation Dropdown */}
+                <div className="space-y-2 pt-2 border-t border-white/5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 flex items-center gap-1.5">
+                      <Cpu className="w-3.5 h-3.5 text-indigo-400" />
+                      Required Compute Resources
+                    </label>
+                    <span className="text-[10px] text-indigo-400 font-mono">
+                      {(sessionCpuMilli / 1000).toFixed(1)} Cores • {(sessionRamMib / 1024).toFixed(1)} GB
+                    </span>
+                  </div>
+
+                  <select
+                    value={sessionResourcePreset}
+                    onChange={(e) => handlePresetChange(e.target.value)}
+                    className="glass-input w-full text-xs"
+                  >
+                    {RESOURCE_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.cpu_milli}m CPU, {p.ram_mib} MiB RAM)
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-400 dark:text-slate-400 text-slate-500 font-mono">
+                    {RESOURCE_PRESETS.find((p) => p.id === sessionResourcePreset)?.description}
+                  </p>
+
+                  {sessionResourcePreset === 'custom' && (
+                    <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-white/5 border border-white/10 animate-fade-in">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-300 mb-1">CPU (milli-cores)</label>
+                        <input
+                          type="number"
+                          min={500}
+                          max={32000}
+                          step={500}
+                          value={sessionCpuMilli}
+                          onChange={(e) => setSessionCpuMilli(Number(e.target.value))}
+                          className="glass-input w-full text-xs font-mono"
+                          placeholder="e.g. 2000"
+                        />
+                        <span className="text-[10px] text-slate-400 font-mono">{(sessionCpuMilli / 1000).toFixed(1)} CPU Cores</span>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-300 mb-1">RAM (MiB)</label>
+                        <input
+                          type="number"
+                          min={256}
+                          max={65536}
+                          step={256}
+                          value={sessionRamMib}
+                          onChange={(e) => setSessionRamMib(Number(e.target.value))}
+                          className="glass-input w-full text-xs font-mono"
+                          placeholder="e.g. 2048"
+                        />
+                        <span className="text-[10px] text-slate-400 font-mono">{(sessionRamMib / 1024).toFixed(1)} GB RAM</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <button
                   type="submit"
                   disabled={loading}
@@ -655,6 +775,12 @@ export const FacultyDashboard: React.FC = () => {
                         </div>
                         <div className="text-[11px] text-slate-400 font-mono">
                           {formatDateTime24IST(s.opens_at)} ➔ {formatTime24IST(s.closes_at)}
+                        </div>
+                        <div className="text-[11px] text-indigo-400 dark:text-indigo-400 text-indigo-600 font-mono flex items-center gap-1.5 mt-1">
+                          <Cpu className="w-3 h-3 flex-shrink-0" />
+                          <span>
+                            Allocated: <strong>{(((s.cpu_milli ?? 2000)) / 1000).toFixed(1)} Cores</strong> ({s.cpu_milli ?? 2000}m) • <strong>{(((s.ram_mib ?? 2048)) / 1024).toFixed(1)} GB</strong> ({s.ram_mib ?? 2048} MiB)
+                          </span>
                         </div>
                       </div>
 
@@ -1447,6 +1573,65 @@ export const FacultyDashboard: React.FC = () => {
                   <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] flex items-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
                     <span>End time must be after Start time.</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Resource Allocation Dropdown for Editing */}
+              <div className="space-y-2 pt-2 border-t border-white/10">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs text-slate-400 flex items-center gap-1.5">
+                    <Cpu className="w-3.5 h-3.5 text-indigo-400" />
+                    Required Compute Resources
+                  </label>
+                  <span className="text-[10px] text-indigo-400 font-mono">
+                    {(editSessionCpuMilli / 1000).toFixed(1)} Cores • {(editSessionRamMib / 1024).toFixed(1)} GB
+                  </span>
+                </div>
+
+                <select
+                  value={editSessionResourcePreset}
+                  onChange={(e) => handleEditPresetChange(e.target.value)}
+                  className="glass-input w-full text-xs"
+                >
+                  {RESOURCE_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.cpu_milli}m CPU, {p.ram_mib} MiB RAM)
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-slate-400 font-mono">
+                  {RESOURCE_PRESETS.find((p) => p.id === editSessionResourcePreset)?.description}
+                </p>
+
+                {editSessionResourcePreset === 'custom' && (
+                  <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-white/5 border border-white/10 animate-fade-in">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">CPU (milli-cores)</label>
+                      <input
+                        type="number"
+                        min={500}
+                        max={32000}
+                        step={500}
+                        value={editSessionCpuMilli}
+                        onChange={(e) => setEditSessionCpuMilli(Number(e.target.value))}
+                        className="glass-input w-full text-xs font-mono"
+                      />
+                      <span className="text-[9px] text-slate-400 font-mono">{(editSessionCpuMilli / 1000).toFixed(1)} Cores</span>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">RAM (MiB)</label>
+                      <input
+                        type="number"
+                        min={256}
+                        max={65536}
+                        step={256}
+                        value={editSessionRamMib}
+                        onChange={(e) => setEditSessionRamMib(Number(e.target.value))}
+                        className="glass-input w-full text-xs font-mono"
+                      />
+                      <span className="text-[9px] text-slate-400 font-mono">{(editSessionRamMib / 1024).toFixed(1)} GB</span>
+                    </div>
                   </div>
                 )}
               </div>
