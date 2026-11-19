@@ -4,7 +4,7 @@ Endpoints:
 - GET /api/queue
 """
 from typing import List
-from datetime import datetime
+from datetime import datetime, timezone
 from fastapi import APIRouter
 from pydantic import BaseModel
 
@@ -46,7 +46,7 @@ def get_queue_status():
             ram_mib=c.ram_mib,
             vram_mib=c.vram_mib,
             time_limit_s=c.time_limit_s,
-            submitted_at=c.submitted_at
+            submitted_at=c.submitted_at.replace(tzinfo=timezone.utc) if c.submitted_at.tzinfo is None else c.submitted_at
         )
         for c in candidates
     ]

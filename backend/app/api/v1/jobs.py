@@ -27,6 +27,13 @@ from app.models.resources import Allocation, AllocationItem, AllocationAudit
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"])
 
+def ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
 class JobSubmitRequest(BaseModel):
     workload_type: str = Field(..., example="code_eval")
     problem_id: Optional[int] = Field(None, example=1)
@@ -214,7 +221,7 @@ def submit_job(
             job_id=job.job_id,
             state=job.state,
             need_class=job.need_class,
-            submitted_at=job.submitted_at
+            submitted_at=ensure_utc(job.submitted_at)
         )
     except Exception as e:
         db.rollback()
@@ -277,7 +284,7 @@ def list_jobs(
                 ram_mib=j.ram_mib,
                 vram_mib=j.vram_mib,
                 time_limit_s=j.time_limit_s,
-                submitted_at=j.submitted_at,
+                submitted_at=ensure_utc(j.submitted_at),
                 verdict=verdict
             )
         )
@@ -310,7 +317,7 @@ def get_job_detail(
             to_state=h.to_state,
             actor=h.actor,
             reason=h.reason,
-            at=h.at
+            at=ensure_utc(h.at)
         )
         for h in histories
     ]
@@ -348,8 +355,8 @@ def get_job_detail(
         attempt_items.append(
             AttemptDetailItem(
                 attempt_no=att.attempt_no,
-                started_at=att.started_at,
-                ended_at=att.ended_at,
+                started_at=ensure_utc(att.started_at),
+                ended_at=ensure_utc(att.ended_at),
                 verdict=att.verdict,
                 end_reason=att.end_reason,
                 stdout=stdout_content,
@@ -397,7 +404,7 @@ def get_job_detail(
             "ram_mib": job.ram_mib,
             "vram_mib": job.vram_mib
         },
-        submitted_at=job.submitted_at,
+        submitted_at=ensure_utc(job.submitted_at),
         history=history_items,
         attempts=attempt_items,
         source_code=source_code_content,

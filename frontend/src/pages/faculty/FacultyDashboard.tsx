@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { ProblemSummary, LabSessionItem } from '../../types';
-import { formatTime24IST, formatDateTime24IST } from '../../utils/formatters';
+import { formatTime24IST, formatDateTime24IST, normalizeDate } from '../../utils/formatters';
 import {
   FileCode,
   Calendar,
@@ -661,8 +661,8 @@ export const FacultyDashboard: React.FC = () => {
                       <div className="flex items-center gap-2">
                         {(() => {
                           const now = new Date();
-                          const opens = new Date(s.opens_at.endsWith('Z') || s.opens_at.includes('+') ? s.opens_at : s.opens_at + 'Z');
-                          const closes = new Date(s.closes_at.endsWith('Z') || s.closes_at.includes('+') ? s.closes_at : s.closes_at + 'Z');
+                          const opens = normalizeDate(s.opens_at) || new Date(s.opens_at);
+                          const closes = normalizeDate(s.closes_at) || new Date(s.closes_at);
 
                           if (now > closes) {
                             return (

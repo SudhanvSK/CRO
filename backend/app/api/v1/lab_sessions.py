@@ -58,8 +58,8 @@ def list_lab_sessions(db: Session = Depends(get_db)):
                 faculty_id=s.faculty_id,
                 title=s.title,
                 kind=s.kind,
-                opens_at=s.opens_at,
-                closes_at=s.closes_at,
+                opens_at=s_open,
+                closes_at=s_close,
                 is_active=active
             )
         )
@@ -83,8 +83,8 @@ def get_lab_session(session_id: int, db: Session = Depends(get_db)):
         faculty_id=s.faculty_id,
         title=s.title,
         kind=s.kind,
-        opens_at=s.opens_at,
-        closes_at=s.closes_at,
+        opens_at=s_open,
+        closes_at=s_close,
         is_active=active
     )
 
@@ -132,8 +132,8 @@ def create_lab_session(
         faculty_id=session.faculty_id,
         title=session.title,
         kind=session.kind,
-        opens_at=session.opens_at,
-        closes_at=session.closes_at,
+        opens_at=s_open,
+        closes_at=s_close,
         is_active=active
     )
 
@@ -186,8 +186,8 @@ def update_lab_session(
         faculty_id=s.faculty_id,
         title=s.title,
         kind=s.kind,
-        opens_at=s.opens_at,
-        closes_at=s.closes_at,
+        opens_at=s_open,
+        closes_at=s_close,
         is_active=active
     )
 

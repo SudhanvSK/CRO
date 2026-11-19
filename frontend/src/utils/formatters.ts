@@ -1,23 +1,44 @@
 /**
  * Formatting utilities for timestamps and metrics.
- * Explicitly formats all times in 24-hour Indian Standard Time (Asia/Kolkata),
- * without displaying the literal label "IST".
+ * Normalizes UTC ISO strings (with or without 'Z') and formats them
+ * in 24-hour time synced with the user's local system time (Asia/Kolkata / system clock),
+ * without displaying the literal label "IST" or AM/PM.
  */
 
-export const formatTime24IST = (dateInput: string | Date | null | undefined): string => {
-  if (!dateInput) return '-';
-  try {
-    let date: Date;
-    if (typeof dateInput === 'string') {
-      const normalized = (!dateInput.endsWith('Z') && !dateInput.includes('+') && !dateInput.includes('-'))
-        ? dateInput + 'Z'
-        : dateInput;
-      date = new Date(normalized);
-    } else {
-      date = dateInput;
-    }
-    if (isNaN(date.getTime())) return '-';
+export const normalizeDate = (input: string | Date | null | undefined): Date | null => {
+  if (!input) return null;
+  if (input instanceof Date) return isNaN(input.getTime()) ? null : input;
 
+  let s = String(input).trim();
+  if (!s) return null;
+
+  // If already ends with Z or z, it is explicitly UTC
+  if (s.endsWith('Z') || s.endsWith('z')) {
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  // Check if string contains timezone offset in the time component (after 'T' or space)
+  const tIndex = s.indexOf('T') !== -1 ? s.indexOf('T') : s.indexOf(' ');
+  let hasOffset = false;
+  if (tIndex !== -1) {
+    const timePart = s.substring(tIndex + 1);
+    hasOffset = timePart.includes('+') || timePart.includes('-');
+  }
+
+  // If naive string with no timezone offset, it is UTC from SQLite/backend -> append Z
+  const iso = hasOffset ? s : `${s.replace(' ', 'T')}Z`;
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? null : d;
+};
+
+export const formatTime24IST = (dateInput: string | Date | null | undefined): string => {
+  const date = normalizeDate(dateInput);
+  if (!date) return '-';
+
+  try {
+    // 24-hour format (HH:mm:ss) strictly synchronized with the user's system time (Asia/Kolkata),
+    // without appending "IST" or AM/PM.
     return new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Kolkata',
       hour: '2-digit',
@@ -26,24 +47,15 @@ export const formatTime24IST = (dateInput: string | Date | null | undefined): st
       hour12: false,
     }).format(date);
   } catch {
-    return '-';
+    return date.toTimeString().slice(0, 8) || '-';
   }
 };
 
 export const formatDateTime24IST = (dateInput: string | Date | null | undefined): string => {
-  if (!dateInput) return '-';
-  try {
-    let date: Date;
-    if (typeof dateInput === 'string') {
-      const normalized = (!dateInput.endsWith('Z') && !dateInput.includes('+') && !dateInput.includes('-'))
-        ? dateInput + 'Z'
-        : dateInput;
-      date = new Date(normalized);
-    } else {
-      date = dateInput;
-    }
-    if (isNaN(date.getTime())) return '-';
+  const date = normalizeDate(dateInput);
+  if (!date) return '-';
 
+  try {
     return new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Kolkata',
       year: 'numeric',
@@ -55,6 +67,6 @@ export const formatDateTime24IST = (dateInput: string | Date | null | undefined)
       hour12: false,
     }).format(date);
   } catch {
-    return '-';
+    return date.toLocaleDateString() || '-';
   }
 };
