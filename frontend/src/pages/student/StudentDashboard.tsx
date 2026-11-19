@@ -5,6 +5,7 @@ import { wsService } from '../../services/websocket';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { JobDetailModal } from '../../components/common/JobDetailModal';
 import { SubmitWorkloadModal } from '../../components/common/SubmitWorkloadModal';
+import { formatTime24IST } from '../../utils/formatters';
 import {
   Layers,
   PlusCircle,
@@ -72,12 +73,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
     }
   };
 
+  // Filter: For students, display only codes submitted for evaluation (Need Class 1 or problem_id set).
+  // For faculty and admins, display all workloads across the system.
+  const displayedJobs = user.role === 'student'
+    ? jobs.filter((j) => j.need_class === 1 || (j.problem_id !== null && j.problem_id !== undefined))
+    : jobs;
+
   // Quick metrics
-  const totalCount = jobs.length;
-  const runningCount = jobs.filter((j) => j.state === 'running').length;
-  const queuedCount = jobs.filter((j) => j.state === 'queued' || j.state === 'admitted').length;
-  const completedCount = jobs.filter((j) => j.state === 'completed' || j.state === 'released').length;
-  const failedCount = jobs.filter((j) => j.state === 'failed').length;
+  const totalCount = displayedJobs.length;
+  const runningCount = displayedJobs.filter((j) => j.state === 'running').length;
+  const queuedCount = displayedJobs.filter((j) => j.state === 'queued' || j.state === 'admitted').length;
+  const completedCount = displayedJobs.filter((j) => j.state === 'completed' || j.state === 'released').length;
+  const failedCount = displayedJobs.filter((j) => j.state === 'failed').length;
 
   return (
     <div className="space-y-6">
@@ -153,7 +160,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
           ))}
         </div>
         <span className="text-xs text-slate-400 dark:text-slate-400 text-slate-600 font-mono">
-          Showing {jobs.length} workloads
+          Showing {displayedJobs.length} {user.role === 'student' ? 'evaluation workloads' : 'workloads'}
         </span>
       </div>
 
@@ -170,7 +177,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                 <th className="py-3.5 px-4">Resources (CPU / RAM / GPU)</th>
                 <th className="py-3.5 px-4">Status</th>
                 <th className="py-3.5 px-4">Verdict</th>
-                <th className="py-3.5 px-4">Submitted</th>
+                <th className="py-3.5 px-4">Submitted Time</th>
                 <th className="py-3.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
@@ -181,14 +188,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                     Loading workloads...
                   </td>
                 </tr>
-              ) : jobs.length === 0 ? (
+              ) : displayedJobs.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-400">
-                    No workloads found matching current filter.
+                    {user.role === 'student' 
+                      ? 'No evaluation submissions found. (Submit code from Problem Evaluation to see evaluation records)'
+                      : 'No workloads found matching current filter.'}
                   </td>
                 </tr>
               ) : (
-                jobs.map((j) => (
+                displayedJobs.map((j) => (
                   <tr 
                     key={j.job_id} 
                     onClick={() => setSelectedJobId(j.job_id)}
@@ -201,14 +210,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                       <span className="text-[10px] text-cyan-600 dark:text-cyan-400 font-mono block">IP: {j.client_ip || '127.0.0.1'}</span>
                     </td>
                     <td className="py-3 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${
                         j.need_class === 1
                           ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20'
                           : j.need_class === 2
                           ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20'
                           : 'bg-slate-200 dark:bg-slate-700/30 text-slate-700 dark:text-slate-300'
                       }`}>
-                        Class {j.need_class}
+                        Class {j.need_class} {j.need_class === 1 ? '• Eval' : j.need_class === 2 ? '• Run' : ''}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
@@ -234,8 +243,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                         <span className="text-slate-500">-</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-slate-500 dark:text-slate-400 text-[11px]">
-                      {new Date(j.submitted_at).toLocaleTimeString()}
+                    <td className="py-3 px-4 text-slate-500 dark:text-slate-400 text-[11px] font-mono">
+                      {formatTime24IST(j.submitted_at)}
                     </td>
                     <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">

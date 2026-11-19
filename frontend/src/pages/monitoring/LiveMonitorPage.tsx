@@ -3,6 +3,7 @@ import { ResourcePool, QueueStatus, WebSocketEvent, JobSummary } from '../../typ
 import { api } from '../../services/api';
 import { wsService } from '../../services/websocket';
 import { ResourceGauge } from '../../components/common/ResourceGauge';
+import { formatTime24IST } from '../../utils/formatters';
 import {
   Activity,
   RefreshCw,
@@ -83,7 +84,7 @@ export const LiveMonitorPage: React.FC = () => {
       id: Math.random().toString(),
       type,
       text,
-      time: new Date().toLocaleTimeString(),
+      time: formatTime24IST(new Date()),
     };
     setEventLogs((prev) => [entry, ...prev].slice(0, 40));
   };
@@ -235,6 +236,76 @@ export const LiveMonitorPage: React.FC = () => {
       {/* ======================================================== */}
       {activeEngineTab === 'all' && (
         <div className="space-y-6 animate-in fade-in duration-150">
+          {/* Real-Time Live Cluster KPI Metrics Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+            <div className="glass-card p-3.5 border border-white/5 dark:border-white/5 border-slate-200">
+              <span className="text-[10px] text-slate-400 font-mono uppercase block mb-1">Active Workers</span>
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-xl font-bold font-mono text-emerald-400">
+                  {jobs.filter((j) => j.state === 'running').length}
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono">Running</span>
+              </div>
+            </div>
+
+            <div className="glass-card p-3.5 border border-white/5 dark:border-white/5 border-slate-200">
+              <span className="text-[10px] text-slate-400 font-mono uppercase block mb-1">Admission Queue</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xl font-bold font-mono text-sky-400">
+                  {queueStatus?.items?.length ?? jobs.filter((j) => j.state === 'queued' || j.state === 'admitted').length}
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono">Queued</span>
+              </div>
+            </div>
+
+            <div className="glass-card p-3.5 border border-white/5 dark:border-white/5 border-slate-200">
+              <span className="text-[10px] text-slate-400 font-mono uppercase block mb-1">Completed</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xl font-bold font-mono text-emerald-400">
+                  {jobs.filter((j) => j.state === 'completed' || j.state === 'released').length}
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono">Workloads</span>
+              </div>
+            </div>
+
+            <div className="glass-card p-3.5 border border-white/5 dark:border-white/5 border-slate-200">
+              <span className="text-[10px] text-slate-400 font-mono uppercase block mb-1">Failed / TLE</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xl font-bold font-mono text-rose-400">
+                  {jobs.filter((j) => j.state === 'failed').length}
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono">Total</span>
+              </div>
+            </div>
+
+            <div className="glass-card p-3.5 border border-white/5 dark:border-white/5 border-slate-200">
+              <span className="text-[10px] text-slate-400 font-mono uppercase block mb-1">Allocated CPU</span>
+              <div className="text-sm font-bold font-mono text-sky-300">
+                {cpuRes ? `${cpuRes.allocated}m` : '0m'}
+                <span className="text-[10px] text-slate-400 font-normal ml-1">
+                  ({cpuRes ? ((cpuRes.allocated / (cpuRes.total || 1)) * 100).toFixed(1) : 0}%)
+                </span>
+              </div>
+              <span className="text-[10px] text-slate-400 font-mono block">
+                {cpuRes ? `${(cpuRes.free / 1000).toFixed(1)} cores free` : ''}
+              </span>
+            </div>
+
+            <div className="glass-card p-3.5 border border-white/5 dark:border-white/5 border-slate-200">
+              <span className="text-[10px] text-slate-400 font-mono uppercase block mb-1">Allocated RAM</span>
+              <div className="text-sm font-bold font-mono text-purple-300">
+                {ramRes ? `${ramRes.allocated} MiB` : '0 MiB'}
+                <span className="text-[10px] text-slate-400 font-normal ml-1">
+                  ({ramRes ? ((ramRes.allocated / (ramRes.total || 1)) * 100).toFixed(1) : 0}%)
+                </span>
+              </div>
+              <span className="text-[10px] text-slate-400 font-mono block">
+                {ramRes ? `${ramRes.free} MiB free` : ''}
+              </span>
+            </div>
+          </div>
+
           {/* Resource Gauges */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {cpuRes ? (
@@ -370,8 +441,8 @@ export const LiveMonitorPage: React.FC = () => {
                             <td className="py-2.5 text-slate-300 dark:text-slate-300 text-slate-700">
                               {item.cpu_milli}m / {item.ram_mib}M {item.vram_mib > 0 ? `/ ${item.vram_mib}M GPU` : ''}
                             </td>
-                            <td className="py-2.5 text-right text-slate-400">
-                              {new Date(item.submitted_at).toLocaleTimeString()}
+                            <td className="py-2.5 text-right text-slate-400 font-mono">
+                              {formatTime24IST(item.submitted_at)}
                             </td>
                           </tr>
                         ))
@@ -513,16 +584,40 @@ export const LiveMonitorPage: React.FC = () => {
                         <td className="py-2.5 text-slate-400">{j.client_ip || '127.0.0.1'}</td>
                         <td className="py-2.5">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            j.state === 'completed'
+                            j.state === 'completed' || j.state === 'released'
                               ? 'bg-emerald-500/10 text-emerald-400'
                               : j.state === 'running'
                               ? 'bg-sky-500/10 text-sky-400 animate-pulse'
+                              : j.state === 'failed'
+                              ? 'bg-rose-500/10 text-rose-400'
                               : 'bg-slate-700/30 text-slate-300'
                           }`}>
                             {j.state}
                           </span>
                         </td>
-                        <td className="py-2.5 font-bold text-emerald-400">{j.verdict || 'Completed'}</td>
+                        <td className="py-2.5 font-bold">
+                          {j.verdict ? (
+                            <span className={
+                              j.verdict === 'Accepted'
+                                ? 'text-emerald-400'
+                                : j.verdict === 'Wrong Answer'
+                                ? 'text-amber-400'
+                                : j.verdict === 'Time Limit Exceeded'
+                                ? 'text-orange-400'
+                                : 'text-rose-400'
+                            }>
+                              {j.verdict}
+                            </span>
+                          ) : j.state === 'running' ? (
+                            <span className="text-sky-400 font-normal">Executing...</span>
+                          ) : j.state === 'failed' ? (
+                            <span className="text-rose-400">Failed</span>
+                          ) : j.state === 'completed' || j.state === 'released' ? (
+                            <span className="text-emerald-400">Completed</span>
+                          ) : (
+                            <span className="text-slate-500">-</span>
+                          )}
+                        </td>
                         <td className="py-2.5 text-slate-400">{j.cpu_milli}mCPU / {j.ram_mib}MB</td>
                       </tr>
                     ))
@@ -598,8 +693,8 @@ export const LiveMonitorPage: React.FC = () => {
           {/* Priority Class Reference Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
             {[
-              { cls: 'Class 1', label: 'Active Exam Session', badge: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-              { cls: 'Class 2', label: 'Code Evaluation Workload', badge: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+              { cls: 'Class 1', label: 'Problem Evaluation / Exam', badge: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+              { cls: 'Class 2', label: 'Interactive Runner / Lab', badge: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
               { cls: 'Class 3', label: 'Compute / GPU Workload', badge: 'bg-sky-500/20 text-sky-300 border-sky-500/30' },
               { cls: 'Class 4', label: 'Memory / Analytics', badge: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
               { cls: 'Class 5', label: 'Background / Low Priority', badge: 'bg-slate-700/30 text-slate-300 border-slate-600/30' },
@@ -659,7 +754,7 @@ export const LiveMonitorPage: React.FC = () => {
                   <strong>Audit Reconciliation Completed:</strong> Audit ledger is 100% consistent with authoritative allocation items (Drift = 0).
                 </span>
               </div>
-              <span className="font-mono text-[10px] text-emerald-400">Verified Timestamp: {new Date().toLocaleTimeString()}</span>
+              <span className="font-mono text-[10px] text-emerald-400">Verified Timestamp: {formatTime24IST(new Date())}</span>
             </div>
           )}
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { wsService } from '../../services/websocket';
 import { WebSocketEvent } from '../../types';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { formatTime24IST } from '../../utils/formatters';
 
 interface TickerMessage {
   id: string;
@@ -20,7 +21,7 @@ export const LiveTicker: React.FC = () => {
         id: Math.random().toString(),
         type: 'state',
         text: `Job #${data.job_id} transitioned: ${data.from_state} ➔ ${data.to_state} (${data.reason || 'Normal'})`,
-        time: new Date().toLocaleTimeString(),
+        time: formatTime24IST(new Date()),
       };
       setMessages((prev) => [newMsg, ...prev].slice(0, 5));
     });
@@ -31,7 +32,7 @@ export const LiveTicker: React.FC = () => {
         id: Math.random().toString(),
         type: 'recovery',
         text: `RECOVERY: Job #${data.job_id} worker loss detected. Action: ${data.action} (retry ${data.retry_count}/2)`,
-        time: new Date().toLocaleTimeString(),
+        time: formatTime24IST(new Date()),
       };
       setMessages((prev) => [newMsg, ...prev].slice(0, 5));
     });

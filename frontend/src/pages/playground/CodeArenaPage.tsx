@@ -16,7 +16,8 @@ import {
   Send,
   Zap,
   Sparkles,
-  Server
+  Server,
+  Loader2
 } from 'lucide-react';
 
 // =====================================================================
@@ -698,9 +699,54 @@ export const CodeArenaPage: React.FC = () => {
             </div>
 
             {/* Verdict & Metrics Bar */}
-            {jobDetail && latestAttempt && (() => {
+            {jobDetail && (() => {
+              const isTerminal = ['completed', 'failed', 'released', 'cancelled'].includes(jobDetail.state);
+              const isRunning = executing || !isTerminal;
+
+              if (isRunning) {
+                return (
+                  <div className="p-3.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs font-mono transition-colors bg-sky-500/10 text-sky-700 dark:text-sky-300 border-b-sky-500/20">
+                    <div className="flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-sky-500" />
+                      <span className="font-bold text-sm">
+                        {jobDetail.state === 'running' 
+                          ? 'Compiling & Running...' 
+                          : jobDetail.state === 'admitted'
+                          ? 'Admitted (Allocating Resources)...'
+                          : `Orchestrating (${jobDetail.state})...`}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-[11px] opacity-90">
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        <span>Job #{jobDetail.job_id}</span>
+                      </span>
+                      <span>Need Class {jobDetail.need_class ?? 2}</span>
+                    </div>
+                  </div>
+                );
+              }
+
+              if (!latestAttempt) {
+                if (jobDetail.state === 'failed') {
+                  return (
+                    <div className="p-3.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs font-mono transition-colors bg-rose-500/10 text-rose-700 dark:text-rose-300 border-b-rose-500/20">
+                      <div className="flex items-center gap-2">
+                        <XCircle className="w-4 h-4 text-rose-500" />
+                        <span className="font-bold text-sm">Execution Failed</span>
+                      </div>
+                      <div className="flex items-center gap-3 text-[11px] opacity-90">
+                        <span>Job #{jobDetail.job_id}</span>
+                      </div>
+                    </div>
+                  );
+                }
+                return null;
+              }
+
               const isAccepted = latestAttempt.verdict === 'Accepted';
-              const isCompletedOk = !latestAttempt.verdict && (jobDetail.state === 'completed' || jobDetail.state === 'released') && latestAttempt.end_reason === 'completed';
+              const isCompletedOk = !latestAttempt.verdict && (jobDetail.state === 'completed' || jobDetail.state === 'released') && (latestAttempt.end_reason === 'completed' || !latestAttempt.end_reason);
               const isSuccess = isAccepted || isCompletedOk;
               const isWrong = latestAttempt.verdict === 'Wrong Answer';
               const isTimeout = latestAttempt.verdict === 'Time Limit Exceeded' || latestAttempt.end_reason === 'timeout';

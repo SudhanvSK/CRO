@@ -3,6 +3,7 @@ import { JobDetail } from '../../types';
 import { api } from '../../services/api';
 import { wsService } from '../../services/websocket';
 import { StatusBadge } from './StatusBadge';
+import { formatTime24IST } from '../../utils/formatters';
 import { 
   X, Clock, CheckCircle2, XCircle, Cpu, HardDrive, Server, 
   FileText, Activity, Radio, AlertTriangle, Code, Terminal, Copy, Check
@@ -208,8 +209,8 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({ jobId, onClose }
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[10px]">Submitted At</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      {new Date(job.submitted_at).toLocaleTimeString()}
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                      {formatTime24IST(job.submitted_at)}
                     </span>
                   </div>
                   <div>
@@ -435,7 +436,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({ jobId, onClose }
                             {h.from_state} ➔ <span className="text-sky-500 font-bold">{h.to_state}</span>
                           </span>
                           <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                            {new Date(h.at).toLocaleTimeString()}
+                            {formatTime24IST(h.at)}
                           </span>
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">

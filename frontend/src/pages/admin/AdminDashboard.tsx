@@ -3,6 +3,7 @@ import { api } from '../../services/api';
 import { QueueStatus, JobSummary } from '../../types';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { JobDetailModal } from '../../components/common/JobDetailModal';
+import { formatTime24IST } from '../../utils/formatters';
 import {
   Shield,
   ToggleLeft,
@@ -631,8 +632,8 @@ export const AdminDashboard: React.FC = () => {
                         <td className="py-3 px-4">
                           <StatusBadge state={j.state} size="sm" />
                         </td>
-                        <td className="py-3 px-4 text-slate-400 text-[11px]">
-                          {new Date(j.submitted_at).toLocaleTimeString()}
+                        <td className="py-3 px-4 text-slate-400 text-[11px] font-mono">
+                          {formatTime24IST(j.submitted_at)}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">

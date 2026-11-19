@@ -71,7 +71,14 @@ class WorkloadValidator:
 
         # 6. Derive Need Class (BR-08)
         now = datetime.now(timezone.utc)
-        need_class = wt.default_need_class
+        
+        # Differentiate evaluation submissions (Class 1) vs interactive/normal runs (Class 2)
+        if submission.problem_id is not None:
+            need_class = 1  # Evaluation code submission: Priority 1
+        elif wt.type_code == "code_eval":
+            need_class = 2  # Normal interactive code run: Priority 2
+        else:
+            need_class = wt.default_need_class
 
         if submission.lab_session_id:
             lab_session = session.query(LabSession).filter(

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { ProblemSummary, LabSessionItem } from '../../types';
+import { formatTime24IST, formatDateTime24IST } from '../../utils/formatters';
 import {
   FileCode,
   Calendar,
@@ -653,16 +654,36 @@ export const FacultyDashboard: React.FC = () => {
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-400 font-mono">
-                          {new Date(s.opens_at).toLocaleString()} ➔ {new Date(s.closes_at).toLocaleTimeString()}
+                          {formatDateTime24IST(s.opens_at)} ➔ {formatTime24IST(s.closes_at)}
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <span className={`text-[11px] font-mono px-2 py-1 rounded ${
-                          s.is_active ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20' : 'bg-slate-800 text-slate-400'
-                        }`}>
-                          {s.is_active ? 'Active Window' : 'Inactive'}
-                        </span>
+                        {(() => {
+                          const now = new Date();
+                          const opens = new Date(s.opens_at.endsWith('Z') || s.opens_at.includes('+') ? s.opens_at : s.opens_at + 'Z');
+                          const closes = new Date(s.closes_at.endsWith('Z') || s.closes_at.includes('+') ? s.closes_at : s.closes_at + 'Z');
+
+                          if (now > closes) {
+                            return (
+                              <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 font-bold">
+                                Completed
+                              </span>
+                            );
+                          } else if (now >= opens && now <= closes) {
+                            return (
+                              <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-bold animate-pulse">
+                                Active Window
+                              </span>
+                            );
+                          } else {
+                            return (
+                              <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/30 font-bold">
+                                Upcoming
+                              </span>
+                            );
+                          }
+                        })()}
                         <button
                           onClick={() => startEditingSession(s)}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-sky-500/10 transition-colors"

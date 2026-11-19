@@ -52,6 +52,7 @@ class JobSummaryItem(BaseModel):
     type_code: str
     user_id: str
     client_ip: Optional[str] = None
+    problem_id: Optional[int] = None
     state: str
     need_class: int
     cpu_milli: int
@@ -240,10 +241,11 @@ def list_jobs(
     """Queries jobs with filtering. Students are strictly restricted to their own jobs."""
     query = db.query(Job)
 
-    # Role-based restriction
+    # Role-based restriction: students only see their own codes submitted for evaluation
     is_student = (current_user.role == UserRole.STUDENT or str(current_user.role) == "student")
     if is_student:
         query = query.filter(Job.user_id == current_user.user_id)
+        query = query.filter((Job.problem_id.isnot(None)) | (Job.need_class == 1))
     elif owner and owner != "all":
         if owner == "me":
             query = query.filter(Job.user_id == current_user.user_id)
@@ -268,6 +270,7 @@ def list_jobs(
                 type_code=j.type_code,
                 user_id=j.user_id,
                 client_ip=j.client_ip,
+                problem_id=j.problem_id,
                 state=j.state,
                 need_class=j.need_class,
                 cpu_milli=j.cpu_milli,

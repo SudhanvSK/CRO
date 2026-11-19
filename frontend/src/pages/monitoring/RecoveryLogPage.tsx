@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { wsService } from '../../services/websocket';
 import { WebSocketEvent } from '../../types';
 import { LifeBuoy, ShieldAlert, Radio } from 'lucide-react';
+import { formatTime24IST } from '../../utils/formatters';
 
 interface RecoveryLogItem {
   id: string;
@@ -23,7 +24,7 @@ export const RecoveryLogPage: React.FC = () => {
       action: 'requeued',
       retry_count: 1,
       reason: 'Worker heartbeat lost after 6.0s threshold (timeout sweep)',
-      timestamp: new Date().toLocaleTimeString(),
+      timestamp: formatTime24IST(new Date()),
     },
   ]);
 
@@ -37,7 +38,7 @@ export const RecoveryLogPage: React.FC = () => {
         action: d.action,
         retry_count: d.retry_count,
         reason: d.reason || 'Worker loss detected by E4 heartbeat monitor',
-        timestamp: new Date().toLocaleTimeString(),
+        timestamp: formatTime24IST(new Date()),
       };
       setLogs((prev) => [entry, ...prev]);
     });

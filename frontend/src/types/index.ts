@@ -37,6 +37,7 @@ export interface JobSummary {
   submitted_at: string;
   verdict?: string | null;
   client_ip?: string | null;
+  problem_id?: number | null;
 }
 
 export interface StateHistoryItem {

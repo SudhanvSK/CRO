@@ -114,6 +114,35 @@ def test_need_class_derivation_from_exam_session(scheduling_db):
     job = e2.submit_workload(scheduling_db, "e2_tester", sub)
     assert job.need_class == 1 # Exam derived priority 1
 
+def test_need_class_derivation_from_evaluation_vs_normal(scheduling_db):
+    e2 = WorkloadSchedulingService()
+
+    # Evaluation submission with problem_id set -> Need Class 1
+    sub_eval = WorkloadSubmission(
+        workload_type="code_eval",
+        cpu_milli=1000,
+        ram_mib=1024,
+        vram_mib=0,
+        time_limit_s=5,
+        payload_path="p.c",
+        problem_id=101
+    )
+    job_eval = e2.submit_workload(scheduling_db, "e2_tester", sub_eval)
+    assert job_eval.need_class == 1
+
+    # Normal runner execution without problem_id -> Need Class 2
+    sub_normal = WorkloadSubmission(
+        workload_type="code_eval",
+        cpu_milli=1000,
+        ram_mib=1024,
+        vram_mib=0,
+        time_limit_s=5,
+        payload_path="p.c",
+        problem_id=None
+    )
+    job_normal = e2.submit_workload(scheduling_db, "e2_tester", sub_normal)
+    assert job_normal.need_class == 2
+
 def test_fcfs_arrival_order_and_hol_blocking(scheduling_db):
     e2 = WorkloadSchedulingService()
     e2.set_policy(SchedulingPolicy.FCFS)
