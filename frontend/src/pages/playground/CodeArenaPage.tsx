@@ -47,7 +47,7 @@ if __name__ == '__main__':
 
 const TEMPLATE_COLAB = `# Google Colab Hardware & PyTorch Compute Engine
 # Autonomous execution in isolated sandbox (no test cases needed)
-import sys, time, os
+import sys, time, os, socket
 
 print("=" * 65)
 print("==> [CRO SANDBOX] GOOGLE COLAB COMPUTE WORKLOAD ENGINE")
@@ -55,6 +55,7 @@ print("=" * 65)
 
 # 1. Hardware & Environment Inspection
 print(f"[Runtime] Python: {sys.version.split()[0]} | Platform: {sys.platform}")
+print(f"[Execution Node] Server Host: {socket.gethostname()} | Worker OS PID: {os.getpid()}")
 
 has_torch = False
 has_cuda = False
