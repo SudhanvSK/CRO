@@ -4,7 +4,7 @@ Database Engine, Session Factories & Initialization
 import os
 import math
 from typing import AsyncGenerator, Generator
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, event
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 
@@ -27,15 +27,28 @@ else:
 sync_engine = create_engine(
     sync_url,
     echo=False,
-    connect_args={"check_same_thread": False} if "sqlite" in sync_url else {}
+    connect_args={"check_same_thread": False, "timeout": 30} if "sqlite" in sync_url else {}
 )
+
+if "sqlite" in sync_url:
+    @event.listens_for(sync_engine, "connect")
+    def set_sqlite_pragma(dbapi_connection, connection_record):
+        try:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA busy_timeout=30000")
+            cursor.close()
+        except Exception:
+            pass
+
 SessionLocalSync = sessionmaker(autocommit=False, autoflush=False, bind=sync_engine)
 
 # Asynchronous engine
 async_engine = create_async_engine(
     async_url,
     echo=False,
-    connect_args={"check_same_thread": False} if "sqlite" in async_url else {}
+    connect_args={"check_same_thread": False, "timeout": 30} if "sqlite" in async_url else {}
 )
 AsyncSessionLocal = async_sessionmaker(
     bind=async_engine, 

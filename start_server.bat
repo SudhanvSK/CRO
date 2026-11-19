@@ -12,5 +12,5 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b 1
 )
 
-python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
+python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload --reload-dir backend
 pause
