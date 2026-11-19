@@ -141,15 +141,19 @@ def submit_job(
         payload_dir = settings.STORAGE_BASE_DIR / "submissions" / current_user.user_id
         payload_dir.mkdir(parents=True, exist_ok=True)
 
-        # Determine language & file extension (Python, C, C++, Java)
-        lang = (req.language or "").lower()
+        # Determine language & file extension STRICTLY based on selected language
+        lang = (req.language or "").strip().lower()
         import re
 
-        if lang in ("cpp", "c++") or (req.source_code and ("#include <iostream>" in req.source_code or "using namespace std" in req.source_code or "std::cin" in req.source_code or "std::cout" in req.source_code)):
+        if lang in ("cpp", "c++"):
             ext = ".cpp"
             filename = f"code_{uuid.uuid4().hex[:8]}.cpp"
             code_file = payload_dir / filename
-        elif lang == "java" or (req.source_code and ("class " in req.source_code and ("public static void main" in req.source_code or "import java." in req.source_code or "System.out" in req.source_code))):
+        elif lang == "c":
+            ext = ".c"
+            filename = f"code_{uuid.uuid4().hex[:8]}.c"
+            code_file = payload_dir / filename
+        elif lang == "java":
             ext = ".java"
             class_match = re.search(r'public\s+class\s+([A-Za-z0-9_]+)', req.source_code)
             if class_match:
@@ -159,14 +163,34 @@ def submit_job(
                 code_file = sub_folder / f"{class_name}.java"
             else:
                 code_file = payload_dir / f"Main_{uuid.uuid4().hex[:8]}.java"
-        elif lang == "c" or (req.source_code and ("#include <stdio.h>" in req.source_code or "#include" in req.source_code)):
-            ext = ".c"
-            filename = f"code_{uuid.uuid4().hex[:8]}.c"
-            code_file = payload_dir / filename
-        else:
+        elif lang == "python":
             ext = ".py"
             filename = f"code_{uuid.uuid4().hex[:8]}.py"
             code_file = payload_dir / filename
+        else:
+            # Fallback ONLY when language is not explicitly provided in the request
+            if req.source_code and ("#include <iostream>" in req.source_code or "using namespace std" in req.source_code or "std::cin" in req.source_code or "std::cout" in req.source_code):
+                ext = ".cpp"
+                filename = f"code_{uuid.uuid4().hex[:8]}.cpp"
+                code_file = payload_dir / filename
+            elif req.source_code and ("class " in req.source_code and ("public static void main" in req.source_code or "import java." in req.source_code or "System.out" in req.source_code)):
+                ext = ".java"
+                class_match = re.search(r'public\s+class\s+([A-Za-z0-9_]+)', req.source_code)
+                if class_match:
+                    class_name = class_match.group(1)
+                    sub_folder = payload_dir / f"java_{uuid.uuid4().hex[:6]}"
+                    sub_folder.mkdir(parents=True, exist_ok=True)
+                    code_file = sub_folder / f"{class_name}.java"
+                else:
+                    code_file = payload_dir / f"Main_{uuid.uuid4().hex[:8]}.java"
+            elif req.source_code and ("#include <stdio.h>" in req.source_code or "#include" in req.source_code):
+                ext = ".c"
+                filename = f"code_{uuid.uuid4().hex[:8]}.c"
+                code_file = payload_dir / filename
+            else:
+                ext = ".py"
+                filename = f"code_{uuid.uuid4().hex[:8]}.py"
+                code_file = payload_dir / filename
 
         with open(code_file, "w", encoding="utf-8") as f:
             f.write(req.source_code)

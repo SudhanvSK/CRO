@@ -20,7 +20,7 @@ class CodeEvaluator:
     @staticmethod
     def compile_source(source_path: Path, output_binary: Path) -> Tuple[bool, str]:
         """
-        Compiles C/C++ code inside isolated build directory.
+        Compiles source code inside isolated build directory using strictly the selected language toolchain.
         Returns (success: bool, compiler_output: str)
         """
         suffix = source_path.suffix.lower()
@@ -28,7 +28,8 @@ class CodeEvaluator:
             compiler = "gcc" if suffix == ".c" else "g++"
             if sys.platform == "win32" and not output_binary.suffix:
                 output_binary = output_binary.with_suffix(".exe")
-            cmd = [compiler, "-O0", "-Wall", str(source_path), "-o", str(output_binary)]
+            flags = ["-std=c11", "-O0", "-Wall"] if suffix == ".c" else ["-std=c++17", "-O0", "-Wall"]
+            cmd = [compiler] + flags + [str(source_path), "-o", str(output_binary)]
             try:
                 proc = subprocess.run(
                     cmd, 
@@ -38,15 +39,14 @@ class CodeEvaluator:
                     timeout=10.0
                 )
                 if proc.returncode != 0:
-                    return False, f"Compilation failed (exit {proc.returncode}):\n{proc.stderr}"
-                return True, proc.stdout
+                    return False, f"Compilation failed ({compiler} exit {proc.returncode}):\n{proc.stderr}"
+                return True, proc.stdout or f"{compiler} compilation successful"
             except subprocess.TimeoutExpired:
-                return False, "Compilation timed out after 10 seconds"
+                return False, f"Compilation timed out after 10 seconds ({compiler})"
             except FileNotFoundError:
-                # If gcc is not installed on host, fallback to python execution test simulation
-                return True, "Compiler simulation pass"
+                return False, f"Required compiler '{compiler}' not found on host system"
         elif suffix == ".java":
-            # Java compilation check
+            # Java compilation
             cmd = ["javac", "-d", str(output_binary.parent), str(source_path)]
             try:
                 proc = subprocess.run(
@@ -57,19 +57,19 @@ class CodeEvaluator:
                     timeout=10.0
                 )
                 if proc.returncode != 0:
-                    return False, f"Java Compilation Error:\n{proc.stderr}"
+                    return False, f"Java Compilation Error (javac exit {proc.returncode}):\n{proc.stderr}"
                 return True, proc.stdout or "Java compiled successfully"
             except subprocess.TimeoutExpired:
                 return False, "Java compilation timed out after 10 seconds"
             except FileNotFoundError:
-                # Direct java runner fallback
-                return True, "Java compiler bypass"
+                return False, "Required compiler 'javac' not found on host system"
         elif suffix == ".py":
-            # Python syntax check
+            # Python syntax verification (strictly ensures source is valid Python)
             cmd = [sys.executable, "-m", "py_compile", str(source_path)]
             proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if proc.returncode != 0:
-                return False, f"Python SyntaxError:\n{proc.stderr}"
+                err_text = proc.stderr.strip() or proc.stdout.strip() or f"Python SyntaxError in {source_path.name}"
+                return False, f"Python SyntaxError:\n{err_text}"
             return True, "Python syntax verified"
 
         return True, "Source ready"

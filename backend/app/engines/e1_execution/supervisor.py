@@ -113,7 +113,7 @@ class WorkerSupervisor:
                 full_payload = settings.STORAGE_BASE_DIR / payload_path
 
             if job.type_code == "code_eval" and job.problem_id:
-                # Code Evaluation Pipeline
+                # Code Evaluation Pipeline (Strictly using selected language toolchain)
                 binary_path = work_dir / "solution_bin"
                 compile_ok, comp_log = code_evaluator.compile_source(full_payload, binary_path)
 
@@ -123,15 +123,15 @@ class WorkerSupervisor:
                     stderr_text = comp_log
                     exit_code = 1
                 else:
-                    candidate_bin = binary_path if binary_path.exists() else (binary_path.with_suffix(".exe") if binary_path.with_suffix(".exe").exists() else None)
-                    if candidate_bin and full_payload.suffix.lower() in (".c", ".cpp"):
+                    suffix = full_payload.suffix.lower()
+                    if suffix in (".c", ".cpp"):
+                        candidate_bin = binary_path if binary_path.exists() else (binary_path.with_suffix(".exe") if binary_path.with_suffix(".exe").exists() else binary_path)
                         cmd = [str(candidate_bin)]
-                    elif full_payload.suffix.lower() == ".java":
-                        cmd = ["java", "-Xmx512m", str(full_payload)]
-                    elif full_payload.suffix == ".py":
-                        cmd = [sys.executable, str(full_payload)]
+                    elif suffix == ".java":
+                        cmd = ["java", "-cp", str(work_dir), "-Xmx512m", full_payload.stem]
                     else:
-                        cmd = [str(binary_path)]
+                        cmd = [sys.executable, str(full_payload)]
+
                     verdict, test_results = code_evaluator.evaluate_test_cases(
                         session=session,
                         problem_id=job.problem_id,
@@ -146,26 +146,26 @@ class WorkerSupervisor:
                         end_reason = TerminationReason.ERROR
 
             else:
-                # General Workload / LeetCode Custom Input Execution (CPU/RAM/GPU/mixed script or C program)
+                # General Workload / LeetCode Custom Input Execution (Strictly using selected language toolchain)
                 compile_failed = False
                 if full_payload.exists():
                     suffix = full_payload.suffix.lower()
-                    if suffix in (".c", ".cpp"):
-                        binary_path = work_dir / "solution_bin"
-                        compile_ok, comp_log = code_evaluator.compile_source(full_payload, binary_path)
-                        if not compile_ok:
-                            end_reason = TerminationReason.ERROR
-                            verdict = VerdictType.COMPILATION_ERROR
-                            stderr_text = comp_log
-                            exit_code = 1
-                            compile_failed = True
-                        else:
+                    binary_path = work_dir / "solution_bin"
+                    compile_ok, comp_log = code_evaluator.compile_source(full_payload, binary_path)
+                    if not compile_ok:
+                        end_reason = TerminationReason.ERROR
+                        verdict = VerdictType.COMPILATION_ERROR
+                        stderr_text = comp_log
+                        exit_code = 1
+                        compile_failed = True
+                    else:
+                        if suffix in (".c", ".cpp"):
                             candidate_bin = binary_path if binary_path.exists() else (binary_path.with_suffix(".exe") if binary_path.with_suffix(".exe").exists() else binary_path)
                             cmd = [str(candidate_bin)]
-                    elif suffix == ".java":
-                        cmd = ["java", "-Xmx512m", str(full_payload)]
-                    else:
-                        cmd = [sys.executable, str(full_payload)]
+                        elif suffix == ".java":
+                            cmd = ["java", "-cp", str(work_dir), "-Xmx512m", full_payload.stem]
+                        else:
+                            cmd = [sys.executable, str(full_payload)]
                 elif payload_path and ("import " in payload_path or "sleep" in payload_path or "print" in payload_path):
                     script_file = work_dir / "workload_script.py"
                     with open(script_file, "w", encoding="utf-8") as f:

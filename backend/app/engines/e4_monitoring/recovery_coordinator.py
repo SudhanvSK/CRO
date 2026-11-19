@@ -71,7 +71,7 @@ class RecoveryCoordinator:
             self._stop_worker_fn(job_id)
 
         # Transition job state to 'failed'
-        if job.state == JobState.RUNNING.value:
+        if job.state in (JobState.RUNNING.value, JobState.ALLOCATED.value):
             state_service.transition_job_state(
                 session=session,
                 job_id=job_id,
