@@ -2,8 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { ResourcePool, QueueStatus, WebSocketEvent, JobSummary, ActiveLabSessionAllocation } from '../../types';
 import { api } from '../../services/api';
 import { wsService } from '../../services/websocket';
-import { ResourceGauge } from '../../components/common/ResourceGauge';
-import { formatTime24IST } from '../../utils/formatters';
+import { CapacityBarRow } from '../../components/common/ResourceGauge';
+import { formatTime24IST, formatClientIp } from '../../utils/formatters';
 import {
   Activity,
   RefreshCw,
@@ -158,7 +158,17 @@ export const LiveMonitorPage: React.FC = () => {
       </div>
 
       {/* Central Server Hardware Discovery Card */}
-      {systemInfo && (
+      {systemInfo && (() => {
+        const hw = systemInfo.hardware || {};
+        const osLabel = systemInfo.operating_system || systemInfo.os || (hw.os_name ? `${hw.os_name} ${hw.os_release || ''}`.trim() : 'Host OS');
+        const reservePercent = systemInfo.server_reserve_percent ?? 10;
+        const cpuModel = hw.cpu_model || systemInfo.cpu_model || 'Intel Core';
+        const cpuCores = hw.cpu_cores_logical ?? systemInfo.cpu_cores;
+        const totalRamMib = hw.total_ram_mib ?? systemInfo.total_ram_mib;
+        const availRamMib = hw.available_ram_mib ?? systemInfo.available_ram_mib;
+        const gpuCount = hw.gpu_count ?? systemInfo.gpu_count ?? 0;
+
+        return (
         <div className="glass-card p-4 border border-sky-500/20 bg-sky-500/5">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10 dark:border-white/10 border-slate-200">
             <div className="flex items-center gap-2.5">
@@ -173,14 +183,14 @@ export const LiveMonitorPage: React.FC = () => {
                   </span>
                 </span>
                 <span className="text-[11px] font-mono text-slate-400 dark:text-slate-400 text-slate-600">
-                  {systemInfo.os} • Central LAN IP: <strong className="text-sky-400">{systemInfo.lan_ip}</strong>:8000
+                  {osLabel} • Central LAN IP: <strong className="text-sky-400">{systemInfo.lan_ip}</strong>:{systemInfo.server_port || 8000}
                 </span>
               </div>
             </div>
 
             <div className="flex items-center gap-2 text-xs font-mono">
               <span className="px-2.5 py-1 rounded-lg bg-white/5 dark:bg-white/5 bg-slate-100 border border-white/10 dark:border-white/10 border-slate-200 text-slate-300 dark:text-slate-300 text-slate-700">
-                Host Reserve: <strong className="text-amber-400">{systemInfo.server_reserve_percent}%</strong> (Protected)
+                Host Reserve: <strong className="text-amber-400">{reservePercent}%</strong> (Protected)
               </span>
             </div>
           </div>
@@ -189,30 +199,31 @@ export const LiveMonitorPage: React.FC = () => {
             <div>
               <span className="text-[11px] text-slate-400 block">CPU Hardware</span>
               <span className="font-semibold text-slate-200 dark:text-slate-200 text-slate-900">
-                {systemInfo.cpu_model || 'Intel Core'} ({systemInfo.cpu_cores} Cores)
+                {cpuModel} ({cpuCores ?? '—'} Cores)
               </span>
             </div>
             <div>
               <span className="text-[11px] text-slate-400 block">Total RAM</span>
               <span className="font-semibold text-slate-200 dark:text-slate-200 text-slate-900">
-                {systemInfo.total_ram_mib} MiB (~{(systemInfo.total_ram_mib / 1024).toFixed(1)} GB)
+                {totalRamMib != null ? `${totalRamMib} MiB (~${(totalRamMib / 1024).toFixed(1)} GB)` : '—'}
               </span>
             </div>
             <div>
               <span className="text-[11px] text-slate-400 block">Available RAM</span>
               <span className="font-semibold text-emerald-400">
-                {systemInfo.available_ram_mib} MiB
+                {availRamMib != null ? `${availRamMib} MiB` : '—'}
               </span>
             </div>
             <div>
               <span className="text-[11px] text-slate-400 block">Discrete GPUs</span>
-              <span className={`font-semibold ${systemInfo.gpu_count > 0 ? 'text-purple-400' : 'text-slate-400'}`}>
-                {systemInfo.gpu_count > 0 ? `${systemInfo.gpu_count} GPU(s)` : '0 GPUs (Host Has No NVIDIA GPU)'}
+              <span className={`font-semibold ${gpuCount > 0 ? 'text-purple-400' : 'text-slate-400'}`}>
+                {gpuCount > 0 ? `${gpuCount} GPU(s)` : '0 GPUs (Host Has No NVIDIA GPU)'}
               </span>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Engine Switcher Tabs */}
       <div className="flex flex-wrap items-center gap-1.5 p-1 glass-card border border-white/10 dark:border-white/10 border-slate-200 w-fit">
@@ -272,11 +283,11 @@ export const LiveMonitorPage: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 text-xs font-mono self-start sm:self-auto">
-                <div className="px-3 py-1.5 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-indigo-300">
-                  Reserved CPU: <strong className="text-white">{sessionAllocatedCpu}m</strong>
+                <div className="px-3 py-1.5 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-indigo-700 dark:text-indigo-300">
+                  Reserved CPU: <strong className="text-indigo-950 dark:text-white">{sessionAllocatedCpu}m</strong>
                 </div>
-                <div className="px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-300">
-                  Reserved RAM: <strong className="text-white">{sessionAllocatedRam} MiB</strong>
+                <div className="px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-700 dark:text-purple-300">
+                  Reserved RAM: <strong className="text-purple-950 dark:text-white">{sessionAllocatedRam} MiB</strong>
                 </div>
               </div>
             </div>
@@ -328,89 +339,113 @@ export const LiveMonitorPage: React.FC = () => {
             <div className="glass-card p-3.5 border border-white/5 dark:border-white/5 border-slate-200">
               <span className="text-[10px] text-slate-400 font-mono uppercase block mb-1">Allocated CPU</span>
               <div className="text-sm font-bold font-mono text-sky-300">
-                {cpuRes ? `${cpuRes.allocated}m` : '0m'}
+                {cpuRes ? `${cpuRes.allocated.toLocaleString()}m` : '0m'}
                 <span className="text-[10px] text-slate-400 font-normal ml-1">
                   ({cpuRes ? ((cpuRes.allocated / (cpuRes.total || 1)) * 100).toFixed(1) : 0}%)
                 </span>
               </div>
               <span className="text-[10px] text-slate-400 font-mono block">
-                {cpuRes ? `${(cpuRes.free / 1000).toFixed(1)} cores free` : ''}
+                {cpuRes ? `${cpuRes.free.toLocaleString()}m free` : ''}
               </span>
             </div>
 
             <div className="glass-card p-3.5 border border-white/5 dark:border-white/5 border-slate-200">
               <span className="text-[10px] text-slate-400 font-mono uppercase block mb-1">Allocated RAM</span>
               <div className="text-sm font-bold font-mono text-purple-300">
-                {ramRes ? `${ramRes.allocated} MiB` : '0 MiB'}
+                {ramRes ? `${ramRes.allocated.toLocaleString()} MiB` : '0 MiB'}
                 <span className="text-[10px] text-slate-400 font-normal ml-1">
                   ({ramRes ? ((ramRes.allocated / (ramRes.total || 1)) * 100).toFixed(1) : 0}%)
                 </span>
               </div>
               <span className="text-[10px] text-slate-400 font-mono block">
-                {ramRes ? `${ramRes.free} MiB free` : ''}
+                {ramRes ? `${ramRes.free.toLocaleString()} MiB free` : ''}
               </span>
             </div>
           </div>
 
-          {/* Resource Gauges */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {cpuRes ? (
-              <ResourceGauge
-                kind="cpu"
-                total={cpuRes.total}
-                reserved={cpuRes.reserved}
-                allocated={cpuRes.allocated}
-                free={cpuRes.free}
-              />
-            ) : (
-              <div className="glass-card p-5 animate-pulse text-xs text-slate-400">Loading CPU Pool...</div>
-            )}
-
-            {ramRes ? (
-              <ResourceGauge
-                kind="ram"
-                total={ramRes.total}
-                reserved={ramRes.reserved}
-                allocated={ramRes.allocated}
-                free={ramRes.free}
-              />
-            ) : (
-              <div className="glass-card p-5 animate-pulse text-xs text-slate-400">Loading RAM Pool...</div>
-            )}
-
-            {gpuResources.length > 0 ? (
-              gpuResources.map((gpu) => (
-                <ResourceGauge
-                  key={gpu.resource_id}
-                  kind="vram"
-                  gpuIndex={gpu.gpu_index ?? 0}
-                  total={gpu.total}
-                  reserved={gpu.reserved}
-                  allocated={gpu.allocated}
-                  free={gpu.free}
-                />
-              ))
-            ) : (
-              <div className="glass-card p-5 border border-purple-500/20 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-800 flex items-center gap-1.5">
-                      <HardDrive className="w-4 h-4 text-purple-400" />
-                      GPU / VRAM Pool
-                    </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                      REAL HARDWARE
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400 dark:text-slate-400 text-slate-600 leading-relaxed">
-                    Host laptop has 0 discrete NVIDIA GPUs detected. E3 correctly protects against fabricated GPU resources.
-                  </p>
+          {/* System Monitor - Segmented Capacity Bars */}
+          <div className="glass-card p-5 border border-white/10 dark:border-white/10 border-slate-200 space-y-5">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">System monitor</h2>
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 mt-0.5">Capacity</p>
+              <div className="flex flex-wrap items-center gap-5 mt-2.5 text-xs font-mono text-slate-700 dark:text-slate-300">
+                <div className="flex items-center gap-2">
+                  <span className="w-3.5 h-3.5 border border-slate-800 dark:border-blue-400 bg-[#2563EB] dark:bg-blue-600 inline-block" />
+                  <span>in use</span>
                 </div>
-                <div className="mt-4 pt-3 border-t border-white/5 dark:border-white/5 border-slate-200 text-[11px] font-mono text-purple-300 dark:text-purple-300 text-purple-700">
-                  VRAM requests: Handled safely (NO_SUITABLE_GPU)
+                <div className="flex items-center gap-2">
+                  <span
+                    className="w-3.5 h-3.5 border border-slate-800 dark:border-amber-400 inline-block"
+                    style={{
+                      backgroundImage:
+                        'repeating-linear-gradient(-45deg, rgba(217, 119, 6, 0.9), rgba(217, 119, 6, 0.9) 2px, transparent 2px, transparent 5px)',
+                    }}
+                  />
+                  <span>reserved, never allocated</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3.5 h-3.5 border border-slate-800 dark:border-slate-500 bg-white dark:bg-slate-950 inline-block" />
+                  <span>free</span>
                 </div>
               </div>
-            )}
+            </div>
+
+            <div className="space-y-5">
+              {cpuRes ? (
+                <CapacityBarRow
+                  label="CPU"
+                  unitLabel="millicores"
+                  total={cpuRes.total}
+                  reserved={cpuRes.reserved}
+                  allocated={cpuRes.allocated}
+                  free={cpuRes.free}
+                  segments={Math.max(4, Math.min(32, Math.round(cpuRes.total / 1000) || 16))}
+                  sessionAllocated={sessionAllocatedCpu}
+                />
+              ) : (
+                <div className="animate-pulse text-xs text-slate-400">Loading CPU Pool...</div>
+              )}
+
+              {ramRes ? (
+                <CapacityBarRow
+                  label="Memory"
+                  unitLabel="MiB"
+                  total={ramRes.total}
+                  reserved={ramRes.reserved}
+                  allocated={ramRes.allocated}
+                  free={ramRes.free}
+                  segments={Math.max(4, Math.min(16, Math.round(ramRes.total / 2048) || 8))}
+                  sessionAllocated={sessionAllocatedRam}
+                />
+              ) : (
+                <div className="animate-pulse text-xs text-slate-400">Loading RAM Pool...</div>
+              )}
+
+              {gpuResources.length > 0 ? (
+                gpuResources.map((gpu) => (
+                  <CapacityBarRow
+                    key={gpu.resource_id}
+                    label={`GPU ${gpu.gpu_index ?? 0} VRAM`}
+                    unitLabel="MiB"
+                    total={gpu.total}
+                    reserved={gpu.reserved}
+                    allocated={gpu.allocated}
+                    free={gpu.free}
+                    segments={Math.max(4, Math.min(16, Math.round(gpu.total / 2048) || 8))}
+                  />
+                ))
+              ) : (
+                <div className="pt-3 border-t border-white/10 dark:border-white/10 border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="flex items-center gap-1.5">
+                    <HardDrive className="w-3.5 h-3.5 text-purple-400" />
+                    <span>GPU / VRAM Pool: 0 discrete NVIDIA GPUs detected on host hardware (E3 zero-fabrication guard active).</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-purple-500 dark:text-purple-300">
+                    VRAM requests: NO_SUITABLE_GPU
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Queue State and Live Events Split View */}
@@ -627,7 +662,7 @@ export const LiveMonitorPage: React.FC = () => {
                         <td className="py-2.5 font-bold text-slate-200 dark:text-slate-200 text-slate-900">#{j.job_id}</td>
                         <td className="py-2.5 text-slate-300 dark:text-slate-300 text-slate-700">{j.user_id}</td>
                         <td className="py-2.5 text-sky-400">{j.type_code}</td>
-                        <td className="py-2.5 text-slate-400">{j.client_ip || '127.0.0.1'}</td>
+                        <td className="py-2.5 text-slate-400">{formatClientIp(j.client_ip)}</td>
                         <td className="py-2.5">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                             j.state === 'completed' || j.state === 'released'

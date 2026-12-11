@@ -3,7 +3,7 @@ import { JobDetail } from '../../types';
 import { api } from '../../services/api';
 import { wsService } from '../../services/websocket';
 import { StatusBadge } from './StatusBadge';
-import { formatTime24IST } from '../../utils/formatters';
+import { formatTime24IST, formatClientIp } from '../../utils/formatters';
 import { 
   X, Clock, CheckCircle2, XCircle, Cpu, HardDrive, Server, 
   FileText, Activity, Radio, AlertTriangle, Code, Terminal, Copy, Check
@@ -105,7 +105,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({ jobId, onClose }
                 )}
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-400 font-mono mt-0.5">
-                {job ? `${job.type_code} • Client: ${job.user_id} • IP: ${job.client_ip || '127.0.0.1'} • Priority: Class ${job.need_class}` : 'Loading workload details...'}
+                {job ? `${job.type_code} • Client: ${job.user_id} • IP: ${formatClientIp(job.client_ip)} • Priority: Class ${job.need_class}` : 'Loading workload details...'}
               </p>
             </div>
           </div>

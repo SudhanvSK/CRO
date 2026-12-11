@@ -4,6 +4,10 @@ export default {
   darkMode: 'class',
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["'IBM Plex Mono'", "'JetBrains Mono'", "'Cascadia Mono'", 'Consolas', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'monospace'],
+        mono: ["'IBM Plex Mono'", "'JetBrains Mono'", "'Cascadia Mono'", 'Consolas', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'monospace'],
+      },
       colors: {
         midnight: '#070b14',
         surface: {

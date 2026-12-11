@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
-import { ProblemSummary, ProblemDetail, JobDetail } from '../../types';
+import { ProblemSummary, ProblemDetail, JobDetail, LabSessionItem } from '../../types';
+import { formatClientIp } from '../../utils/formatters';
 import {
   Play,
   CheckCircle2,
@@ -203,10 +204,12 @@ export const CodeArenaPage: React.FC = () => {
   const [customInput, setCustomInput] = useState<string>('15 25');
   const [timeoutSeconds, setTimeoutSeconds] = useState<number>(10);
 
-  // Problems
+  // Problems & Active Lab Sessions
   const [problems, setProblems] = useState<ProblemSummary[]>([]);
   const [selectedProblemId, setSelectedProblemId] = useState<number | null>(null);
   const [selectedProblem, setSelectedProblem] = useState<ProblemDetail | null>(null);
+  const [labSessions, setLabSessions] = useState<LabSessionItem[]>([]);
+  const [selectedLabSessionId, setSelectedLabSessionId] = useState<number | null>(null);
 
   // Execution state
   const [executing, setExecuting] = useState(false);
@@ -236,6 +239,19 @@ export const CodeArenaPage: React.FC = () => {
   }, []);
 
 
+  const refreshActiveLabSessions = () => {
+    api.listLabSessions().then((sessions) => {
+      const active = sessions.filter((s) => s.is_active);
+      setLabSessions(active);
+      setSelectedLabSessionId((prev) => {
+        if (prev && active.some((s) => s.lab_session_id === prev)) {
+          return prev;
+        }
+        return active.length > 0 ? active[0].lab_session_id : null;
+      });
+    }).catch(console.error);
+  };
+
   useEffect(() => {
     api.listProblems().then((list) => {
       setProblems(list);
@@ -243,7 +259,15 @@ export const CodeArenaPage: React.FC = () => {
         setSelectedProblemId(list[0].problem_id);
       }
     }).catch(console.error);
+
+    refreshActiveLabSessions();
   }, []);
+
+  useEffect(() => {
+    if (mode === 'problem') {
+      refreshActiveLabSessions();
+    }
+  }, [mode]);
 
   useEffect(() => {
     if (selectedProblemId) {
@@ -332,6 +356,9 @@ export const CodeArenaPage: React.FC = () => {
 
       if (isSubmission && mode === 'problem' && selectedProblemId && !isColab) {
         payload.problem_id = selectedProblemId;
+        if (selectedLabSessionId) {
+          payload.lab_session_id = selectedLabSessionId;
+        }
       } else {
         payload.problem_id = null;
         if (!isColab) {
@@ -424,19 +451,44 @@ export const CodeArenaPage: React.FC = () => {
       {mode === 'problem' && (
         <div className="glass-card p-4 space-y-3 border border-sky-500/20 bg-sky-500/5 transition-all">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-white/10">
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Lab Problem:</label>
-              <select
-                value={selectedProblemId || ''}
-                onChange={(e) => setSelectedProblemId(Number(e.target.value))}
-                className="glass-input text-xs font-medium py-1 px-2.5"
-              >
-                {problems.map((p) => (
-                  <option key={p.problem_id} value={p.problem_id} className="bg-slate-900 text-white">
-                    #{p.problem_id} - {p.title}
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Lab Problem:</label>
+                <select
+                  value={selectedProblemId || ''}
+                  onChange={(e) => setSelectedProblemId(Number(e.target.value))}
+                  className="glass-input text-xs font-medium py-1 px-2.5"
+                >
+                  {problems.map((p) => (
+                    <option key={p.problem_id} value={p.problem_id} className="bg-slate-900 text-white">
+                      #{p.problem_id} - {p.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Active Session / Evaluation:
+                </label>
+                <select
+                  value={selectedLabSessionId || ''}
+                  onChange={(e) => setSelectedLabSessionId(e.target.value ? Number(e.target.value) : null)}
+                  className="glass-input text-xs font-medium py-1 px-2.5"
+                >
+                  {labSessions.length === 0 ? (
+                    <option value="" className="bg-slate-900 text-slate-300">
+                      No Active Lab Session
+                    </option>
+                  ) : (
+                    labSessions.map((s) => (
+                      <option key={s.lab_session_id} value={s.lab_session_id} className="bg-slate-900 text-white">
+                        {s.title} ({s.kind.toUpperCase()} • Class {s.kind === 'exam' ? 1 : 2})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
             </div>
 
             {selectedProblem && (
@@ -892,7 +944,7 @@ export const CodeArenaPage: React.FC = () => {
                   ? 'bg-slate-950 border-white/10 text-slate-400' 
                   : 'bg-slate-100 border-slate-200 text-slate-600'
               }`}>
-                <span>Client IP: <strong className="text-cyan-600 dark:text-cyan-400">{jobDetail.client_ip || '127.0.0.1'}</strong></span>
+                <span>Client IP: <strong className="text-cyan-600 dark:text-cyan-400">{formatClientIp(jobDetail.client_ip)}</strong></span>
                 <span>Language: <strong className="uppercase text-slate-800 dark:text-slate-200">{language === 'colab' ? 'Python (Colab)' : language}</strong></span>
               </div>
             )}

@@ -26,6 +26,7 @@ class SystemInfoResponse(BaseModel):
     environment: str
     operating_system: str
     capacity_mode: str
+    server_reserve_percent: int = settings.HOST_RESERVE_PERCENT
     hardware: HostHardwareInfo
     endpoints: Dict[str, str]
     connected_clients: int
@@ -61,6 +62,7 @@ def get_system_info(db: Session = Depends(get_db)):
         environment=settings.ENVIRONMENT,
         operating_system=f"{hw.os_name} {hw.os_release}",
         capacity_mode=capacity_mode,
+        server_reserve_percent=settings.HOST_RESERVE_PERCENT,
         hardware=hw,
         endpoints=endpoints,
         connected_clients=len(ws_manager.active_connections),

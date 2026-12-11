@@ -5,7 +5,7 @@ import { wsService } from '../../services/websocket';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { JobDetailModal } from '../../components/common/JobDetailModal';
 import { SubmitWorkloadModal } from '../../components/common/SubmitWorkloadModal';
-import { formatTime24IST } from '../../utils/formatters';
+import { formatTime24IST, formatClientIp } from '../../utils/formatters';
 import {
   Layers,
   PlusCircle,
@@ -207,7 +207,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
                     <td className="py-3 px-4 text-slate-700 dark:text-slate-300 font-sans font-medium">{j.type_code}</td>
                     <td className="py-3 px-4">
                       <span className="text-slate-800 dark:text-slate-300 font-medium block">{j.user_id}</span>
-                      <span className="text-[10px] text-cyan-600 dark:text-cyan-400 font-mono block">IP: {j.client_ip || '127.0.0.1'}</span>
+                      <span className="text-[10px] text-cyan-600 dark:text-cyan-400 font-mono block">IP: {formatClientIp(j.client_ip)}</span>
                     </td>
                     <td className="py-3 px-4">
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${

@@ -88,7 +88,14 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
       }
     }).catch(console.error);
 
-    api.listLabSessions().then(setLabSessions).catch(console.error);
+    api.listLabSessions().then((sessions) => {
+      const active = sessions.filter((s) => s.is_active);
+      setLabSessions(active);
+      setSelectedLabSessionId((prev) => {
+        if (prev && active.some((s) => s.lab_session_id === prev)) return prev;
+        return active.length > 0 ? active[0].lab_session_id : null;
+      });
+    }).catch(console.error);
   }, []);
 
   const handleLanguageChange = (lang: 'python' | 'c' | 'cpp' | 'java') => {
@@ -183,19 +190,24 @@ export const SubmitWorkloadModal: React.FC<SubmitWorkloadModalProps> = ({ onClos
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 mb-1.5">
-                Session / Priority Context
+                Active Lab / Evaluation Session
               </label>
               <select
                 value={selectedLabSessionId || ''}
                 onChange={(e) => setSelectedLabSessionId(e.target.value ? Number(e.target.value) : null)}
                 className="glass-input w-full text-xs font-medium"
               >
-                <option value="" className="bg-slate-900 text-slate-400">Regular Lab (Priority Class 2)</option>
-                {labSessions.map((s) => (
-                  <option key={s.lab_session_id} value={s.lab_session_id} className="bg-slate-900 text-white">
-                    {s.title} ({s.kind.toUpperCase()})
+                {labSessions.length === 0 ? (
+                  <option value="" className="bg-slate-900 text-slate-300">
+                    No Active Lab Session
                   </option>
-                ))}
+                ) : (
+                  labSessions.map((s) => (
+                    <option key={s.lab_session_id} value={s.lab_session_id} className="bg-slate-900 text-white">
+                      {s.title} ({s.kind.toUpperCase()} • Class {s.kind === 'exam' ? 1 : 2})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           </div>

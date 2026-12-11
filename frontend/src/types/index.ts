@@ -38,6 +38,7 @@ export interface JobSummary {
   verdict?: string | null;
   client_ip?: string | null;
   problem_id?: number | null;
+  lab_session_id?: number | null;
 }
 
 export interface StateHistoryItem {
@@ -74,6 +75,7 @@ export interface JobDetail {
   need_class: number;
   retry_count: number;
   client_ip?: string | null;
+  lab_session_id?: number | null;
   resources: {
     cpu_milli: number;
     ram_mib: number;

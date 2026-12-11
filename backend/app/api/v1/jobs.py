@@ -8,6 +8,7 @@ Endpoints:
 """
 import os
 import uuid
+import ipaddress
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
@@ -33,6 +34,28 @@ def ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt
+
+def normalize_client_ip(raw_ip: Optional[str]) -> str:
+    """Normalizes IPv4-mapped IPv6 addresses (e.g. '::ffff:10.1.6.254' -> '10.1.6.254')."""
+    if not raw_ip:
+        return "127.0.0.1"
+    cleaned = raw_ip.strip()
+    if not cleaned:
+        return "127.0.0.1"
+    if "%" in cleaned:
+        cleaned = cleaned.split("%", 1)[0]
+    if cleaned.lower().startswith("::ffff:"):
+        cleaned = cleaned[7:]
+    try:
+        addr = ipaddress.ip_address(cleaned)
+        if isinstance(addr, ipaddress.IPv6Address):
+            if addr.ipv4_mapped:
+                return str(addr.ipv4_mapped)
+            if str(addr) == "::1":
+                return "127.0.0.1"
+        return str(addr)
+    except ValueError:
+        return cleaned
 
 class JobSubmitRequest(BaseModel):
     workload_type: str = Field(..., example="code_eval")
@@ -60,6 +83,7 @@ class JobSummaryItem(BaseModel):
     user_id: str
     client_ip: Optional[str] = None
     problem_id: Optional[int] = None
+    lab_session_id: Optional[int] = None
     state: str
     need_class: int
     cpu_milli: int
@@ -101,6 +125,7 @@ class JobDetailResponse(BaseModel):
     user_id: str
     client_ip: Optional[str] = None
     type_code: str
+    lab_session_id: Optional[int] = None
     state: str
     need_class: int
     retry_count: int
@@ -132,8 +157,7 @@ def submit_job(
             client_ip = xreal.strip()
     if not client_ip and request.client and request.client.host:
         client_ip = request.client.host
-    if not client_ip:
-        client_ip = "127.0.0.1"
+    client_ip = normalize_client_ip(client_ip)
 
     # If source code provided, save to disk payload with language-specific extension
     payload_path = None
@@ -300,8 +324,9 @@ def list_jobs(
                 job_id=j.job_id,
                 type_code=j.type_code,
                 user_id=j.user_id,
-                client_ip=j.client_ip,
+                client_ip=normalize_client_ip(j.client_ip),
                 problem_id=j.problem_id,
+                lab_session_id=j.lab_session_id,
                 state=j.state,
                 need_class=j.need_class,
                 cpu_milli=j.cpu_milli,
@@ -418,8 +443,9 @@ def get_job_detail(
     return JobDetailResponse(
         job_id=job.job_id,
         user_id=job.user_id,
-        client_ip=job.client_ip,
+        client_ip=normalize_client_ip(job.client_ip),
         type_code=job.type_code,
+        lab_session_id=job.lab_session_id,
         state=job.state,
         need_class=job.need_class,
         retry_count=job.retry_count,

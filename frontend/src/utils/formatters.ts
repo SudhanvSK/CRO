@@ -70,3 +70,19 @@ export const formatDateTime24IST = (dateInput: string | Date | null | undefined)
     return date.toLocaleDateString() || '-';
   }
 };
+
+export const formatClientIp = (ip: string | null | undefined): string => {
+  if (!ip) return '127.0.0.1';
+  let cleaned = String(ip).trim();
+  if (!cleaned) return '127.0.0.1';
+  if (cleaned.includes('%')) {
+    cleaned = cleaned.split('%')[0];
+  }
+  if (cleaned.toLowerCase().startsWith('::ffff:')) {
+    cleaned = cleaned.slice(7);
+  }
+  if (cleaned === '::1') {
+    return '127.0.0.1';
+  }
+  return cleaned;
+};
