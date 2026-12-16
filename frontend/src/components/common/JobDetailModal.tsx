@@ -311,33 +311,71 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({ jobId, onClose }
               )}
 
               {/* Test Results Breakdown (if evaluated against testcases) */}
-              {latestAttempt && latestAttempt.test_results && latestAttempt.test_results.length > 0 && (
-                <div className="space-y-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    Test Case Evaluation Results ({latestAttempt.test_results.filter(t => t.verdict === 'Accepted').length}/{latestAttempt.test_results.length})
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {latestAttempt && (latestAttempt.test_results?.length > 0 || job.private_cases_locked) && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                      Test Case Evaluation Results ({latestAttempt.test_results.filter(t => t.verdict === 'Accepted').length}/{latestAttempt.test_results.length})
+                    </span>
+                    {job.private_cases_locked && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[10px] font-mono">
+                        Private test cases locked until exam ends
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 gap-3">
                     {latestAttempt.test_results.map((tr) => (
                       <div
                         key={tr.case_no}
-                        className={`p-3 rounded-xl border flex items-center justify-between text-xs font-mono ${
+                        className={`p-3.5 rounded-xl border text-xs font-mono space-y-2.5 ${
                           tr.verdict === 'Accepted'
-                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
+                            : 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'
                         }`}
                       >
-                        <div className="flex items-center gap-2">
-                          {tr.verdict === 'Accepted' ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                          ) : (
-                            <XCircle className="w-4 h-4 text-rose-500" />
-                          )}
-                          <span className="font-bold">Test Case #{tr.case_no}</span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            {tr.verdict === 'Accepted' ? (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                            ) : (
+                              <XCircle className="w-4 h-4 text-rose-500 shrink-0" />
+                            )}
+                            <span className="font-bold">Test Case #{tr.case_no}</span>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                              tr.is_sample
+                                ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30'
+                                : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30'
+                            }`}>
+                              {tr.is_sample ? 'Sample' : 'Private'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3 text-[11px]">
+                            <span>{tr.time_ms} ms</span>
+                            <span>{tr.memory_kib} KiB</span>
+                            <span className="font-bold uppercase">{tr.verdict}</span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span>{tr.time_ms} ms</span>
-                          <span className="font-bold uppercase">{tr.verdict}</span>
-                        </div>
+
+                        {(tr.input_data !== undefined && tr.input_data !== null) || (tr.expected_output !== undefined && tr.expected_output !== null) ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                            <div>
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 block mb-1">
+                                Input (stdin)
+                              </span>
+                              <pre className="p-2.5 rounded-lg bg-white/90 dark:bg-slate-950/80 border border-slate-200 dark:border-white/10 text-slate-900 dark:text-slate-100 whitespace-pre-wrap text-[11px] max-h-32 overflow-y-auto">
+                                {tr.input_data || '(empty)'}
+                              </pre>
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 block mb-1">
+                                Expected Output
+                              </span>
+                              <pre className="p-2.5 rounded-lg bg-white/90 dark:bg-slate-950/80 border border-slate-200 dark:border-white/10 text-slate-900 dark:text-slate-100 whitespace-pre-wrap text-[11px] max-h-32 overflow-y-auto">
+                                {tr.expected_output || '(empty)'}
+                              </pre>
+                            </div>
+                          </div>
+                        ) : null}
                       </div>
                     ))}
                   </div>

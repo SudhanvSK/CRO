@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
+import { CodeEditor } from '../../components/common/CodeEditor';
 import { ProblemSummary, ProblemDetail, JobDetail, LabSessionItem } from '../../types';
 import { formatClientIp } from '../../utils/formatters';
 import {
@@ -142,23 +143,13 @@ int main() {
 }
 `;
 
-const TEMPLATE_CPP = `// C++ (G++ 15.1 - std=c++17) - Standard Solution & Runner
-// Reads two space-separated integers from standard input and prints their sum.
-#include <iostream>
-
-int main() {
-    std::ios_base::sync_with_stdio(false);
-    std::cin.tie(NULL);
-
-    int a, b;
-    if (std::cin >> a >> b) {
-        std::cout << (a + b) << "\\n";
-    } else if (std::cin.clear(), std::cin >> a) {
-        std::cout << a << "\\n";
-    } else {
-        std::cout << 0 << "\\n";
-    }
-
+const TEMPLATE_CPP = `#include <iostream>
+#define ll long long
+using namespace std;
+int main(void) {
+    ios::sync_with_stdio(false);
+    cin.tie(NULL);
+   /*code*/
     return 0;
 }
 `;
@@ -216,6 +207,13 @@ export const CodeArenaPage: React.FC = () => {
   const [jobDetail, setJobDetail] = useState<JobDetail | null>(null);
   const [consoleTab, setConsoleTab] = useState<'output' | 'error' | 'testcases'>('output');
   const [copiedOutput, setCopiedOutput] = useState(false);
+  const [submitAckMsg, setSubmitAckMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!submitAckMsg) return;
+    const t = setTimeout(() => setSubmitAckMsg(null), 4000);
+    return () => clearTimeout(t);
+  }, [submitAckMsg]);
 
   // Synchronize with global theme changes triggered from Navbar
   useEffect(() => {
@@ -241,7 +239,7 @@ export const CodeArenaPage: React.FC = () => {
 
   const refreshActiveLabSessions = () => {
     api.listLabSessions().then((sessions) => {
-      const active = sessions.filter((s) => s.is_active);
+      const active = sessions.filter((s) => s.is_active && s.kind === 'lab');
       setLabSessions(active);
       setSelectedLabSessionId((prev) => {
         if (prev && active.some((s) => s.lab_session_id === prev)) {
@@ -271,9 +269,9 @@ export const CodeArenaPage: React.FC = () => {
 
   useEffect(() => {
     if (selectedProblemId) {
-      api.getProblem(selectedProblemId).then(setSelectedProblem).catch(console.error);
+      api.getProblem(selectedProblemId, selectedLabSessionId ?? undefined).then(setSelectedProblem).catch(console.error);
     }
-  }, [selectedProblemId]);
+  }, [selectedProblemId, selectedLabSessionId]);
 
   const getTemplateFor = (lang: SelectedLanguage) => {
     switch (lang) {
@@ -288,12 +286,12 @@ export const CodeArenaPage: React.FC = () => {
   const handleLanguageSwitch = (newLang: SelectedLanguage) => {
     setLanguage(newLang);
     setSourceCode(getTemplateFor(newLang));
-    
-    // Automatically configure appropriate timeout and mode for Colab
+
+    // Custom runtime limit selector is only for ML/Colab; standard languages use common 10s limit
     if (newLang === 'colab') {
       setTimeoutSeconds(60);
       setMode('custom');
-    } else if (timeoutSeconds > 30) {
+    } else {
       setTimeoutSeconds(10);
     }
   };
@@ -338,10 +336,16 @@ export const CodeArenaPage: React.FC = () => {
   };
 
   const handleExecute = async (isSubmission: boolean) => {
+    const isColab = language === 'colab';
+    if (mode === 'problem' && (labSessions.length === 0 || !selectedLabSessionId)) {
+      setSubmitAckMsg('No active lab session found. Switch to Normal Run to execute custom code.');
+      return;
+    }
+
     setExecuting(true);
     setJobDetail(null);
 
-    const isColab = language === 'colab';
+    const effTimeout = isColab ? timeoutSeconds : 10;
 
     try {
       const payload: any = {
@@ -349,27 +353,29 @@ export const CodeArenaPage: React.FC = () => {
         cpu_milli: isColab ? 2000 : 1000,
         ram_mib: isColab ? 4096 : 512,
         vram_mib: 0,
-        time_limit_s: timeoutSeconds,
+        time_limit_s: effTimeout,
         language: isColab ? 'python' : language,
         source_code: sourceCode,
       };
 
       if (isSubmission && mode === 'problem' && selectedProblemId && !isColab) {
         payload.problem_id = selectedProblemId;
-        if (selectedLabSessionId) {
-          payload.lab_session_id = selectedLabSessionId;
-        }
+        payload.lab_session_id = selectedLabSessionId;
       } else {
         payload.problem_id = null;
+        if (mode === 'problem' && selectedLabSessionId) {
+          payload.lab_session_id = selectedLabSessionId;
+        }
         if (!isColab) {
           payload.custom_input = customInput;
         }
       }
 
       const res = await api.submitJob(payload);
-      pollJobExecution(res.job_id, timeoutSeconds);
+      setSubmitAckMsg(`Job #${res.job_id} submitted (${res.state}). Executing in sandbox...`);
+      pollJobExecution(res.job_id, effTimeout);
     } catch (err: any) {
-      alert(`Submission failed: ${err.message || err}`);
+      setSubmitAckMsg(`Submission failed: ${err.message || err}`);
       setExecuting(false);
     }
   };
@@ -424,7 +430,7 @@ export const CodeArenaPage: React.FC = () => {
               }`}
             >
               <Zap className="w-3.5 h-3.5" />
-              <span>Interactive Runner</span>
+              <span>Normal Run</span>
             </button>
 
             <button
@@ -438,14 +444,21 @@ export const CodeArenaPage: React.FC = () => {
                   ? 'text-slate-400 dark:text-slate-600 cursor-not-allowed'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
-              title={language === 'colab' ? 'Colab workloads run in autonomous compute mode' : 'Evaluate against problem test cases'}
+              title={language === 'colab' ? 'Colab workloads run in autonomous compute mode' : 'Submit during an active lab session'}
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span>Problem Evaluation</span>
+              <span>Lab Session</span>
             </button>
           </div>
         </div>
       </div>
+
+      {submitAckMsg && (
+        <div className="p-3 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-800 dark:text-sky-200 text-xs font-medium flex items-center justify-between gap-2">
+          <span>{submitAckMsg}</span>
+          <button type="button" onClick={() => setSubmitAckMsg(null)} className="text-[11px] underline">Dismiss</button>
+        </div>
+      )}
 
       {/* Problem Selection & Details Banner (Only in Problem Mode) */}
       {mode === 'problem' && (
@@ -469,7 +482,7 @@ export const CodeArenaPage: React.FC = () => {
 
               <div className="flex items-center gap-2">
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Active Session / Evaluation:
+                  Active Lab Session:
                 </label>
                 <select
                   value={selectedLabSessionId || ''}
@@ -503,10 +516,34 @@ export const CodeArenaPage: React.FC = () => {
             )}
           </div>
 
+          {labSessions.length === 0 && (
+            <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-xs text-amber-900 dark:text-amber-200 font-medium">
+              No active lab session right now. Lab Session runs &amp; submissions are disabled until a faculty opens a session; switch to <strong>Normal Run</strong> to run regular code.
+            </div>
+          )}
+
           {selectedProblem && (
-            <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed font-sans">
-              {selectedProblem.description}
-            </p>
+            <div className="mt-2 space-y-2">
+              <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed font-sans">
+                {selectedProblem.description}
+              </p>
+              {selectedProblem.test_cases && selectedProblem.test_cases.some((tc) => tc.is_sample) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
+                  {selectedProblem.test_cases.filter((tc) => tc.is_sample).map((tc, i) => (
+                    <div key={tc.case_no} className="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 text-[11px] font-mono">
+                      <div className="text-sky-700 dark:text-sky-400 font-semibold mb-1">Sample Case #{i + 1}</div>
+                      <div className="text-slate-600 dark:text-slate-400">Input: <span className="text-slate-900 dark:text-slate-200">{tc.sample_input?.trim() || '<empty>'}</span></div>
+                      <div className="text-slate-600 dark:text-slate-400">Expected: <span className="text-emerald-700 dark:text-emerald-300">{tc.sample_output?.trim() || '<empty>'}</span></div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {selectedProblem.private_cases_locked && (
+                <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-300">
+                  Private test cases unlock automatically once linked lab exams finish.
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -546,24 +583,28 @@ export const CodeArenaPage: React.FC = () => {
               ))}
             </div>
 
-            {/* Timeout & Theme Controls */}
+            {/* Timeout (ML-only selector) & Reset Controls */}
             <div className="flex items-center gap-2">
-              {/* Timeout selector */}
-              <div className="flex items-center gap-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                <Clock className="w-3 h-3 text-emerald-500" />
-                <select
-                  value={timeoutSeconds}
-                  onChange={(e) => setTimeoutSeconds(Number(e.target.value))}
-                  className="bg-slate-100 dark:bg-black/30 border border-slate-200 dark:border-white/10 rounded px-1.5 py-0.5 text-xs text-emerald-600 dark:text-emerald-400 font-bold"
-                  title="Execution timeout limit"
-                >
-                  <option value={5}>5s</option>
-                  <option value={10}>10s</option>
-                  <option value={30}>30s</option>
-                  <option value={60}>60s</option>
-                  <option value={120}>120s</option>
-                </select>
-              </div>
+              {language === 'colab' ? (
+                <div className="flex items-center gap-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  <Clock className="w-3 h-3 text-emerald-500" />
+                  <select
+                    value={timeoutSeconds}
+                    onChange={(e) => setTimeoutSeconds(Number(e.target.value))}
+                    className="bg-slate-100 dark:bg-black/30 border border-slate-200 dark:border-white/10 rounded px-1.5 py-0.5 text-xs text-emerald-700 dark:text-emerald-400 font-bold"
+                    title="ML Execution timeout limit"
+                  >
+                    <option value={30}>30s</option>
+                    <option value={60}>60s</option>
+                    <option value={120}>120s</option>
+                  </select>
+                </div>
+              ) : (
+                <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-[11px] font-mono text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-emerald-500" />
+                  10s limit
+                </span>
+              )}
 
               <button
                 type="button"
@@ -576,42 +617,28 @@ export const CodeArenaPage: React.FC = () => {
             </div>
           </div>
 
-          {/* High-Contrast Code Editor Canvas (Adapts to Light / Dark Mode) */}
-          <div className={`rounded-xl overflow-hidden border shadow-lg transition-all ${
-            isDark
-              ? 'border-slate-800 bg-[#0B0F19]'
-              : 'border-slate-300 bg-white'
-          }`}>
-            <div className={`px-4 py-2 border-b flex items-center justify-between text-[11px] font-mono ${
-              isDark
-                ? 'bg-slate-950/80 border-slate-800 text-slate-400'
-                : 'bg-slate-100 border-slate-200 text-slate-700 font-semibold'
-            }`}>
+          {/* VS Code Dark+ Editor Canvas */}
+          <div className="rounded-xl overflow-hidden border border-slate-700 bg-[#1E1E1E] shadow-lg">
+            <div className="px-4 py-2 border-b border-[#2D2D2D] bg-[#252526] text-[#E2E8F0] flex items-center justify-between text-[11px] font-mono">
               <div className="flex items-center gap-2">
-                <span className={`h-2 w-2 rounded-full animate-pulse ${language === 'colab' ? 'bg-amber-400' : 'bg-cyan-500'}`}></span>
-                <span>
+                <span className="font-semibold text-[#F8FAFC]">
                   {language === 'colab' ? 'colab_kernel.py' : language === 'python' ? 'Solution.py' : language === 'c' ? 'solution.c' : language === 'cpp' ? 'solution.cpp' : 'Main.java'}
                 </span>
                 {language === 'colab' && (
-                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-mono">
+                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-[#FCD34D] font-mono">
                     PyTorch / Hardware Stress
                   </span>
                 )}
               </div>
-              <span className="text-[10px] opacity-75">UTF-8 • Sandbox Isolated</span>
             </div>
 
-            <textarea
-              rows={15}
+            <CodeEditor
               value={sourceCode}
-              onChange={(e) => setSourceCode(e.target.value)}
-              style={{
-                backgroundColor: isDark ? '#0B0F19' : '#FFFFFF',
-                color: isDark ? '#F8FAFC' : '#0F172A',
-              }}
-              className="w-full p-4 font-mono text-xs leading-relaxed outline-none resize-y selection:bg-cyan-500/30"
-              spellCheck={false}
-              placeholder={`// Write your code here...`}
+              onChange={setSourceCode}
+              language={language}
+              rows={15}
+              className="border-0 rounded-none"
+              placeholder="// Write your code here..."
             />
           </div>
 
@@ -655,12 +682,12 @@ export const CodeArenaPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
                 onClick={() => handleExecute(false)}
-                disabled={executing}
-                className="tactile-btn tactile-btn-secondary px-5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all hover:-translate-y-0.5"
+                disabled={executing || (mode === 'problem' && (labSessions.length === 0 || !selectedLabSessionId))}
+                className="tactile-btn tactile-btn-secondary px-5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Play className={`w-3.5 h-3.5 text-emerald-500 ${executing ? 'animate-spin' : ''}`} />
                 <span>{executing ? 'Running Sandbox...' : language === 'colab' ? 'Run Colab Compute' : 'Run Code'}</span>
@@ -670,8 +697,8 @@ export const CodeArenaPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleExecute(true)}
-                  disabled={executing}
-                  className="tactile-btn tactile-btn-primary px-5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-lg shadow-sky-500/20 transition-all hover:-translate-y-0.5"
+                  disabled={executing || labSessions.length === 0 || !selectedLabSessionId}
+                  className="tactile-btn tactile-btn-primary px-5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-lg shadow-sky-500/20 transition-all hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>Submit Solution</span>
@@ -895,27 +922,57 @@ export const CodeArenaPage: React.FC = () => {
                 </div>
               ) : consoleTab === 'testcases' && testResults.length > 0 ? (
                 <div className="space-y-3">
+                  {jobDetail.private_cases_locked && (
+                    <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px] font-mono">
+                      Private test cases remain hidden until the active exam ends.
+                    </div>
+                  )}
                   {testResults.map((tc) => (
                     <div
                       key={tc.case_no}
-                      className={`p-3 rounded-xl border flex items-center justify-between text-xs font-mono ${
+                      className={`p-3 rounded-xl border text-xs font-mono space-y-2 ${
                         tc.verdict === 'Accepted'
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'
                       }`}
                     >
-                      <div className="flex items-center gap-2">
-                        {tc.verdict === 'Accepted' ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                        ) : (
-                          <XCircle className="w-4 h-4 text-rose-500" />
-                        )}
-                        <span className="font-bold">Testcase #{tc.case_no}</span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          {tc.verdict === 'Accepted' ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                          ) : (
+                            <XCircle className="w-4 h-4 text-rose-500 shrink-0" />
+                          )}
+                          <span className="font-bold">Testcase #{tc.case_no}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                            tc.is_sample
+                              ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30'
+                              : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30'
+                          }`}>
+                            {tc.is_sample ? 'Sample' : 'Private'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3 text-[11px]">
+                          <span>{tc.time_ms} ms</span>
+                          <span className="font-bold uppercase">{tc.verdict}</span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-3 text-[11px]">
-                        <span>{tc.time_ms} ms</span>
-                        <span className="font-bold uppercase">{tc.verdict}</span>
-                      </div>
+                      {(tc.input_data !== undefined && tc.input_data !== null) || (tc.expected_output !== undefined && tc.expected_output !== null) ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 block mb-0.5">Input</span>
+                            <pre className="p-2 rounded bg-white/90 dark:bg-slate-950/80 border border-slate-200 dark:border-white/10 text-slate-900 dark:text-slate-100 whitespace-pre-wrap text-[11px] max-h-24 overflow-y-auto">
+                              {tc.input_data || '(empty)'}
+                            </pre>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 block mb-0.5">Expected Output</span>
+                            <pre className="p-2 rounded bg-white/90 dark:bg-slate-950/80 border border-slate-200 dark:border-white/10 text-slate-900 dark:text-slate-100 whitespace-pre-wrap text-[11px] max-h-24 overflow-y-auto">
+                              {tc.expected_output || '(empty)'}
+                            </pre>
+                          </div>
+                        </div>
+                      ) : null}
                     </div>
                   ))}
                 </div>

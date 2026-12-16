@@ -5,6 +5,7 @@ Authoritative owner: Abhishek Kuri (01FE24BCS120)
 import os
 import sys
 import time
+import threading
 import subprocess
 import logging
 from pathlib import Path
@@ -84,6 +85,21 @@ class WorkerSupervisor:
 
         # Step 2: Register worker with E4 heartbeat monitor
         heartbeat_service.register_worker(session, attempt.attempt_id, job_id)
+
+        # Keep worker liveness alive during cold compilation (e.g., 35 concurrent C++/Java builds)
+        hb_stop = threading.Event()
+        hb_thread = None
+        if session.bind and ":memory:" not in str(session.bind.url):
+            def _hb_pulse():
+                from app.core.database import SessionLocalSync
+                while not hb_stop.wait(1.5):
+                    try:
+                        with SessionLocalSync() as hb_sess:
+                            heartbeat_service.record_heartbeat(hb_sess, attempt.attempt_id)
+                    except Exception:
+                        pass
+            hb_thread = threading.Thread(target=_hb_pulse, daemon=True)
+            hb_thread.start()
 
         # Step 3: Transition state to RUNNING
         state_service.transition_job_state(
@@ -284,6 +300,9 @@ class WorkerSupervisor:
             stderr_text = str(e)
             exit_code = 1
         finally:
+            hb_stop.set()
+            if hb_thread:
+                hb_thread.join(timeout=1.0)
             # Step 7: Confirm process termination
             stop_manager.stop_and_confirm(job_id)
 

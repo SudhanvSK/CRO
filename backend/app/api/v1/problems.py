@@ -7,15 +7,17 @@ Endpoints:
 """
 import os
 from typing import List, Optional
-from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.api.deps import get_db, get_current_user, require_role
+from app.api.deps import get_db, get_current_user, get_current_user_optional, require_role
 from app.engines.e4_monitoring.schemas import SessionUser
 from app.models.execution import Problem, TestCase
+from app.models.jobs import LabSession, LabSessionProblem
+from app.models.users import User, FacultyStudent
 
 router = APIRouter(prefix="/problems", tags=["Problems"])
 
@@ -66,7 +68,77 @@ class ProblemDetail(BaseModel):
     time_limit_ms: int
     memory_limit_mib: int
     created_at: datetime
+    public_cases_locked: bool = False
+    public_cases_unlock_at: Optional[datetime] = None
+    private_cases_locked: bool = False
+    private_cases_unlock_at: Optional[datetime] = None
     test_cases: List[TestCaseView]
+
+
+def check_private_cases_lock(
+    db: Session,
+    problem_id: int,
+    user: Optional[SessionUser] = None,
+    session_id: Optional[int] = None,
+) -> tuple[bool, Optional[datetime]]:
+    """
+    Sample test cases (is_sample=True) remain visible during active lab exams.
+    Private/hidden test cases (is_sample=False) remain locked while any linked
+    'exam' session is still open/upcoming, and unlock once the exam finishes.
+    Normal 'lab' sessions do not lock private cases.
+    """
+    role_val = str(user.role.value if hasattr(user.role, "value") else user.role) if user else "student"
+    if role_val in ("faculty", "admin"):
+        return False, None
+
+    q = (
+        db.query(LabSession)
+        .join(LabSessionProblem, LabSessionProblem.lab_session_id == LabSession.lab_session_id)
+        .filter(
+            LabSessionProblem.problem_id == problem_id,
+            LabSession.kind == "exam",
+        )
+    )
+    if session_id is not None:
+        sessions = q.filter(LabSession.lab_session_id == session_id).all()
+    elif user:
+        fac_ids = {
+            r.faculty_id
+            for r in db.query(FacultyStudent).filter(FacultyStudent.student_id == user.user_id).all()
+        }
+        if getattr(user, "faculty_id", None):
+            fac_ids.add(user.faculty_id)
+        if fac_ids:
+            linked_for_fac = q.filter(LabSession.faculty_id.in_(list(fac_ids))).all()
+            sessions = linked_for_fac if linked_for_fac else q.all()
+        else:
+            sessions = q.all()
+    else:
+        sessions = q.all()
+
+    if not sessions:
+        return False, None
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    latest_unended: Optional[datetime] = None
+    any_disallowed = False
+
+    for sess in sessions:
+        closes = sess.closes_at.replace(tzinfo=None) if sess.closes_at.tzinfo else sess.closes_at
+        if closes > now:
+            if latest_unended is None or closes > latest_unended:
+                latest_unended = closes
+        elif not getattr(sess, "allow_public_cases_after_end", True):
+            any_disallowed = True
+
+    if latest_unended is not None:
+        return True, latest_unended.replace(tzinfo=timezone.utc)
+    if any_disallowed:
+        return True, None
+    return False, None
+
+
+check_public_cases_lock = check_private_cases_lock
 
 @router.get("", response_model=List[ProblemSummary])
 def list_problems(db: Session = Depends(get_db)):
@@ -86,18 +158,29 @@ def list_problems(db: Session = Depends(get_db)):
     ]
 
 @router.get("/{problem_id}", response_model=ProblemDetail)
-def get_problem(problem_id: int, db: Session = Depends(get_db)):
-    """Retrieves problem description and public sample test cases"""
+def get_problem(
+    problem_id: int,
+    session_id: Optional[int] = Query(None, description="Optional evaluation session context"),
+    db: Session = Depends(get_db),
+    current_user: Optional[SessionUser] = Depends(get_current_user_optional),
+):
+    """
+    Retrieves problem description and test cases:
+    - Sample test cases (is_sample=True) are always visible to students.
+    - Private/hidden cases (is_sample=False) unlock ONLY after linked exam evaluations finish.
+    """
     p = db.query(Problem).filter(Problem.problem_id == problem_id).first()
     if not p:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Problem {problem_id} not found")
+
+    private_locked, unlock_at = check_private_cases_lock(db, problem_id, user=current_user, session_id=session_id)
 
     tcs = db.query(TestCase).filter(TestCase.problem_id == problem_id).order_by(TestCase.case_no.asc()).all()
     tc_views = []
     for tc in tcs:
         sample_in = None
         sample_out = None
-        if tc.is_sample:
+        if tc.is_sample or not private_locked:
             try:
                 if os.path.exists(tc.input_path):
                     with open(tc.input_path, "r", encoding="utf-8") as f:
@@ -124,6 +207,10 @@ def get_problem(problem_id: int, db: Session = Depends(get_db)):
         time_limit_ms=p.time_limit_ms,
         memory_limit_mib=p.memory_limit_mib,
         created_at=p.created_at,
+        public_cases_locked=False,
+        public_cases_unlock_at=None,
+        private_cases_locked=private_locked,
+        private_cases_unlock_at=unlock_at,
         test_cases=tc_views
     )
 

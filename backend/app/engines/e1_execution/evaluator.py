@@ -14,6 +14,52 @@ from sqlalchemy.orm import Session
 from app.models.execution import Problem, TestCase, TestResult
 from app.engines.e1_execution.schemas import VerdictType, TestCaseVerdict, ExecutionLimits
 
+
+def _sample_process_memory_kib(pid: int) -> int:
+    """Best-effort native OS RSS / PeakWorkingSet sampling in KiB without external packages."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            handle = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if handle:
+                try:
+                    counters = PROCESS_MEMORY_COUNTERS()
+                    counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
+                    if ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                        kib = int(counters.PeakWorkingSetSize // 1024)
+                        if kib > 0:
+                            return kib
+                finally:
+                    ctypes.windll.kernel32.CloseHandle(handle)
+        else:
+            status_path = Path(f"/proc/{pid}/status")
+            if status_path.exists():
+                for line in status_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if line.startswith("VmHWM:") or line.startswith("VmRSS:"):
+                        parts = line.split()
+                        if len(parts) >= 2 and parts[1].isdigit():
+                            return int(parts[1])
+    except Exception:
+        pass
+    return 4096
+
 logger = logging.getLogger("cro.e1.evaluator")
 
 class CodeEvaluator:
@@ -28,7 +74,11 @@ class CodeEvaluator:
             compiler = "gcc" if suffix == ".c" else "g++"
             if sys.platform == "win32" and not output_binary.suffix:
                 output_binary = output_binary.with_suffix(".exe")
-            flags = ["-std=c11", "-O0", "-Wall"] if suffix == ".c" else ["-std=c++17", "-O0", "-Wall"]
+            flags = (
+                ["-std=c11", "-O0", "-Wall"]
+                if suffix == ".c"
+                else ["-std=c++23", "-O0", "-Wall", "-include", "bits/stdc++.h"]
+            )
             cmd = [compiler] + flags + [str(source_path), "-o", str(output_binary)]
             try:
                 proc = subprocess.run(
@@ -36,13 +86,15 @@ class CodeEvaluator:
                     stdout=subprocess.PIPE, 
                     stderr=subprocess.PIPE, 
                     text=True, 
-                    timeout=10.0
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=15.0
                 )
                 if proc.returncode != 0:
                     return False, f"Compilation failed ({compiler} exit {proc.returncode}):\n{proc.stderr}"
                 return True, proc.stdout or f"{compiler} compilation successful"
             except subprocess.TimeoutExpired:
-                return False, f"Compilation timed out after 10 seconds ({compiler})"
+                return False, f"Compilation timed out after 15 seconds ({compiler})"
             except FileNotFoundError:
                 return False, f"Required compiler '{compiler}' not found on host system"
         elif suffix == ".java":
@@ -54,6 +106,8 @@ class CodeEvaluator:
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     timeout=10.0
                 )
                 if proc.returncode != 0:
@@ -66,7 +120,14 @@ class CodeEvaluator:
         elif suffix == ".py":
             # Python syntax verification (strictly ensures source is valid Python)
             cmd = [sys.executable, "-m", "py_compile", str(source_path)]
-            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
             if proc.returncode != 0:
                 err_text = proc.stderr.strip() or proc.stdout.strip() or f"Python SyntaxError in {source_path.name}"
                 return False, f"Python SyntaxError:\n{err_text}"
@@ -130,6 +191,8 @@ class CodeEvaluator:
 
             from app.engines.e1_execution.stop_confirm import stop_manager
 
+            tracking_key = -int(attempt_id)
+            peak_mem_kib = 4096
             try:
                 proc = subprocess.Popen(
                     executable_cmd,
@@ -137,9 +200,14 @@ class CodeEvaluator:
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     cwd=str(work_dir)
                 )
-                stop_manager.register_process(job_id=attempt_id, process=proc)
+                stop_manager.register_process(job_id=tracking_key, process=proc)
+                sampled_initial = _sample_process_memory_kib(proc.pid)
+                if sampled_initial > 0:
+                    peak_mem_kib = max(peak_mem_kib, sampled_initial)
 
                 # Feed input safely
                 if input_content and proc.stdin:
@@ -153,6 +221,9 @@ class CodeEvaluator:
                 last_beat = time.time()
                 while proc.poll() is None:
                     now = time.time()
+                    sampled = _sample_process_memory_kib(proc.pid)
+                    if sampled > peak_mem_kib:
+                        peak_mem_kib = sampled
                     # Keep worker liveness healthy so E4 never marks it lost
                     if now - last_beat >= 1.0:
                         heartbeat_service.record_heartbeat(session, attempt_id)
@@ -162,7 +233,7 @@ class CodeEvaluator:
                     if now > deadline:
                         is_timeout = True
                         logger.warning(f"Test case #{tc.case_no} exceeded time limit of {timeout_limit}s. Terminating.")
-                        stop_manager.stop_and_confirm(job_id=attempt_id)
+                        stop_manager.stop_and_confirm(job_id=tracking_key)
                         break
 
                     time.sleep(0.05)
@@ -213,13 +284,13 @@ class CodeEvaluator:
                 case_verdict = VerdictType.RUNTIME_ERROR
                 msg = f"Execution error: {str(e)[:100]}"
             finally:
-                stop_manager.stop_and_confirm(job_id=attempt_id)
+                stop_manager.stop_and_confirm(job_id=tracking_key)
 
             case_result = TestCaseVerdict(
                 case_no=tc.case_no,
                 verdict=case_verdict,
                 time_ms=elapsed_ms,
-                memory_kib=4096, # Telemetry sample
+                memory_kib=peak_mem_kib,
                 message=msg
             )
             case_verdicts.append(case_result)
@@ -230,7 +301,7 @@ class CodeEvaluator:
                 case_no=tc.case_no,
                 verdict=case_verdict.value,
                 time_ms=elapsed_ms,
-                memory_kib=4096
+                memory_kib=peak_mem_kib
             )
             session.add(db_res)
 
