@@ -21,12 +21,18 @@ class TokenResponse(BaseModel):
     role: UserRole
     full_name: str
     expires_at: datetime
+    faculty_id: Optional[str] = None
+    mobile_number: Optional[str] = None
+    avatar_id: Optional[str] = "avatar-1"
 
 class SessionUser(BaseModel):
     user_id: str
     role: UserRole
     full_name: str
     email: str
+    faculty_id: Optional[str] = None
+    mobile_number: Optional[str] = None
+    avatar_id: Optional[str] = "avatar-1"
 
 class JobState(str, Enum):
     QUEUED = "queued"

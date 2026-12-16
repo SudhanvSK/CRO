@@ -24,6 +24,9 @@ export const LiveTicker: React.FC = () => {
         time: formatTime24IST(new Date()),
       };
       setMessages((prev) => [newMsg, ...prev].slice(0, 5));
+      setTimeout(() => {
+        setMessages((prev) => prev.filter((m) => m.id !== newMsg.id));
+      }, 4000);
     });
 
     const unsubRecov = wsService.subscribe('recovery_event', (evt: WebSocketEvent) => {
@@ -35,6 +38,9 @@ export const LiveTicker: React.FC = () => {
         time: formatTime24IST(new Date()),
       };
       setMessages((prev) => [newMsg, ...prev].slice(0, 5));
+      setTimeout(() => {
+        setMessages((prev) => prev.filter((m) => m.id !== newMsg.id));
+      }, 6000);
     });
 
     return () => {

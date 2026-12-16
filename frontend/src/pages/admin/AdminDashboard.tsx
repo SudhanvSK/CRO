@@ -89,6 +89,18 @@ export const AdminDashboard: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!message) return;
+    const t = setTimeout(() => setMessage(null), 4000);
+    return () => clearTimeout(t);
+  }, [message]);
+
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setError(null), 5000);
+    return () => clearTimeout(t);
+  }, [error]);
+
+  useEffect(() => {
     if (activeTab === 'users') {
       fetchUsers();
     } else if (activeTab === 'workloads') {
@@ -188,13 +200,16 @@ export const AdminDashboard: React.FC = () => {
     if (!editingUser) return;
     setLoading(true);
     try {
-      await api.updateUser(editingUser.user_id, {
+      const originalId = editingUser.original_user_id || editingUser.user_id;
+      const trimmedNewId = (editingUser.user_id || '').trim();
+      await api.updateUser(originalId, {
+        new_user_id: trimmedNewId && trimmedNewId !== originalId ? trimmedNewId : undefined,
         full_name: editingUser.full_name,
         email: editingUser.email,
         role: editingUser.role,
         password: editingUser.password || undefined,
       });
-      setMessage(`User account ${editingUser.user_id} updated successfully.`);
+      setMessage(`User account ${trimmedNewId || originalId} updated successfully.`);
       setEditingUser(null);
       fetchUsers();
     } catch (err: any) {
@@ -544,7 +559,7 @@ export const AdminDashboard: React.FC = () => {
                         <td className="py-3 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
                             <button
-                              onClick={() => setEditingUser({ ...u })}
+                              onClick={() => setEditingUser({ ...u, original_user_id: u.user_id })}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-sky-500/10 transition-colors"
                               title="Edit user details"
                             >
@@ -726,6 +741,26 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               <div>
+                <label className="text-xs text-slate-400 block mb-1">
+                  {editingUser.role === 'faculty' ? 'Faculty ID' : editingUser.role === 'admin' ? 'Admin ID' : 'Student USN / User ID'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  disabled={(editingUser.original_user_id || editingUser.user_id) === 'admin'}
+                  value={editingUser.user_id}
+                  onChange={(e) => setEditingUser({ ...editingUser, user_id: e.target.value })}
+                  className="glass-input w-full text-xs font-mono disabled:opacity-60"
+                  placeholder="e.g. 01FE24BCS114 or faculty1"
+                />
+                {(editingUser.original_user_id || editingUser.user_id) !== 'admin' && (
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Only Admin can change a Student USN or Faculty ID; linked sessions &amp; submissions migrate automatically.
+                  </p>
+                )}
+              </div>
+
+              <div>
                 <label className="text-xs text-slate-400 block mb-1">Full Name</label>
                 <input
                   type="text"
@@ -786,7 +821,7 @@ export const AdminDashboard: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
                 <Pencil className="w-4 h-4 text-sky-400" />
-                Edit User Account ({editingUser.user_id})
+                Edit User Account ({editingUser.original_user_id || editingUser.user_id})
               </h2>
               <button
                 onClick={() => setEditingUser(null)}
@@ -826,6 +861,26 @@ export const AdminDashboard: React.FC = () => {
                       Faculty
                     </button>
                   </div>
+                )}
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">
+                  {editingUser.role === 'faculty' ? 'Faculty ID' : editingUser.role === 'admin' ? 'Admin ID' : 'Student USN / User ID'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  disabled={(editingUser.original_user_id || editingUser.user_id) === 'admin'}
+                  value={editingUser.user_id}
+                  onChange={(e) => setEditingUser({ ...editingUser, user_id: e.target.value })}
+                  className="glass-input w-full text-xs font-mono disabled:opacity-60"
+                  placeholder="e.g. 01FE24BCS114 or faculty1"
+                />
+                {(editingUser.original_user_id || editingUser.user_id) !== 'admin' && (
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Only Admin can change a Student USN or Faculty ID; linked sessions &amp; submissions migrate automatically.
+                  </p>
                 )}
               </div>
 

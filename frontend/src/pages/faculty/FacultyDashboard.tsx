@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
-import { ProblemSummary, LabSessionItem } from '../../types';
+import { ProblemSummary, LabSessionItem, User, LeaderboardEntry } from '../../types';
 import { formatTime24IST, formatDateTime24IST, normalizeDate } from '../../utils/formatters';
 import {
   FileCode,
@@ -15,7 +15,14 @@ import {
   Plus,
   Cpu,
   Pencil,
-  X
+  X,
+  Trophy,
+  Download,
+  FileText,
+  History,
+  UserCheck,
+  UserMinus,
+  ShieldAlert
 } from 'lucide-react';
 
 interface ResourcePreset {
@@ -27,6 +34,7 @@ interface ResourcePreset {
 }
 
 const RESOURCE_PRESETS: ResourcePreset[] = [
+  { id: 'micro512', name: 'Batch Eval Pool (512 MiB Cap)', cpu_milli: 2000, ram_mib: 512, description: '2.0 Cores CPU • 512 MiB RAM (Queues batch submissions smoothly when pool saturates)' },
   { id: 'standard', name: 'Standard Lab', cpu_milli: 2000, ram_mib: 2048, description: '2.0 Cores CPU • 2 GB RAM (Basic coding/scripting)' },
   { id: 'exam', name: 'Intermediate Exam', cpu_milli: 4000, ram_mib: 4096, description: '4.0 Cores CPU • 4 GB RAM (Medium multi-threading / tests)' },
   { id: 'heavy', name: 'Heavy Compute Lab', cpu_milli: 8000, ram_mib: 8192, description: '8.0 Cores CPU • 8 GB RAM (Complex algorithms / large sets)' },
@@ -35,7 +43,11 @@ const RESOURCE_PRESETS: ResourcePreset[] = [
   { id: 'custom', name: 'Custom Resource Specification...', cpu_milli: 2000, ram_mib: 2048, description: 'Manually specify custom CPU and RAM limits' }
 ];
 
-export const FacultyDashboard: React.FC = () => {
+interface FacultyDashboardProps {
+  user?: User;
+}
+
+export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
   const [problems, setProblems] = useState<ProblemSummary[]>([]);
   const [labSessions, setLabSessions] = useState<LabSessionItem[]>([]);
   const [students, setStudents] = useState<any[]>([]);
@@ -97,9 +109,24 @@ export const FacultyDashboard: React.FC = () => {
   const [sessionKind, setSessionKind] = useState<'exam' | 'lab'>('exam');
   const [opensAt, setOpensAt] = useState<string>(getInitialStartTime);
   const [closesAt, setClosesAt] = useState<string>(getInitialEndTime);
-  const [sessionResourcePreset, setSessionResourcePreset] = useState<string>('standard');
+  const [sessionResourcePreset, setSessionResourcePreset] = useState<string>('micro512');
   const [sessionCpuMilli, setSessionCpuMilli] = useState<number>(2000);
-  const [sessionRamMib, setSessionRamMib] = useState<number>(2048);
+  const [sessionRamMib, setSessionRamMib] = useState<number>(512);
+  const [sessionPerJobCpuMilli, setSessionPerJobCpuMilli] = useState<number>(500);
+  const [sessionPerJobRamMib, setSessionPerJobRamMib] = useState<number>(128);
+  const [sessionMaxTabSwitches, setSessionMaxTabSwitches] = useState<number>(3);
+  const [sessionTargetScope, setSessionTargetScope] = useState<'all_mapped' | 'selected'>('all_mapped');
+  const [sessionAllowPublicAfterEnd, setSessionAllowPublicAfterEnd] = useState<boolean>(true);
+  const [sessionProblemIds, setSessionProblemIds] = useState<number[]>([1]);
+  const [sessionStudentIds, setSessionStudentIds] = useState<string[]>([]);
+  const [rosterFilterMapped, setRosterFilterMapped] = useState<boolean>(false);
+
+  // Faculty Session Analytics / Leaderboard / History / PDF Report Modal
+  const [reportModalSessionId, setReportModalSessionId] = useState<number | null>(null);
+  const [reportModalTab, setReportModalTab] = useState<'report' | 'leaderboard' | 'history'>('report');
+  const [facultyReport, setFacultyReport] = useState<any | null>(null);
+  const [sessionHistoryData, setSessionHistoryData] = useState<any | null>(null);
+  const [downloadingSessionPdf, setDownloadingSessionPdf] = useState<number | null>(null);
 
   const handlePresetChange = (presetId: string) => {
     setSessionResourcePreset(presetId);
@@ -129,6 +156,13 @@ export const FacultyDashboard: React.FC = () => {
   const [editSessionResourcePreset, setEditSessionResourcePreset] = useState<string>('standard');
   const [editSessionCpuMilli, setEditSessionCpuMilli] = useState<number>(2000);
   const [editSessionRamMib, setEditSessionRamMib] = useState<number>(2048);
+  const [editSessionPerJobCpuMilli, setEditSessionPerJobCpuMilli] = useState<number>(500);
+  const [editSessionPerJobRamMib, setEditSessionPerJobRamMib] = useState<number>(128);
+  const [editSessionMaxTabSwitches, setEditSessionMaxTabSwitches] = useState<number>(3);
+  const [editSessionTargetScope, setEditSessionTargetScope] = useState<'all_mapped' | 'selected'>('all_mapped');
+  const [editSessionAllowPublicAfterEnd, setEditSessionAllowPublicAfterEnd] = useState<boolean>(true);
+  const [editSessionProblemIds, setEditSessionProblemIds] = useState<number[]>([]);
+  const [editSessionStudentIds, setEditSessionStudentIds] = useState<string[]>([]);
 
   const handleEditPresetChange = (presetId: string) => {
     setEditSessionResourcePreset(presetId);
@@ -149,6 +183,18 @@ export const FacultyDashboard: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!message) return;
+    const t = setTimeout(() => setMessage(null), 4000);
+    return () => clearTimeout(t);
+  }, [message]);
+
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setError(null), 5000);
+    return () => clearTimeout(t);
+  }, [error]);
 
   const loadData = async () => {
     try {
@@ -172,6 +218,43 @@ export const FacultyDashboard: React.FC = () => {
     setOpensAt(now.toISOString().slice(0, 16));
     setClosesAt(future.toISOString().slice(0, 16));
   }, []);
+
+  const handleOpenAnalytics = async (sessionId: number, initialTab: 'report' | 'leaderboard' | 'history' = 'report') => {
+    setError(null);
+    setReportModalSessionId(sessionId);
+    setReportModalTab(initialTab);
+    try {
+      const [rep, hist] = await Promise.all([
+        api.getFacultyReport(sessionId),
+        api.getSessionHistory(sessionId),
+      ]);
+      setFacultyReport(rep);
+      setSessionHistoryData(hist);
+    } catch (err: any) {
+      setError(err.message || 'Failed to load session analytics');
+    }
+  };
+
+  const handleDownloadFacultyPdf = async (sessionId: number) => {
+    setDownloadingSessionPdf(sessionId);
+    try {
+      await api.downloadFacultyReportPdf(sessionId);
+    } catch (err: any) {
+      setError(err.message || 'Failed to download faculty PDF report');
+    } finally {
+      setDownloadingSessionPdf(null);
+    }
+  };
+
+  const handleToggleStudentMapping = async (studentId: string, currentlyMappedToMe: boolean) => {
+    try {
+      await api.assignStudentFaculty(studentId, !currentlyMappedToMe, user?.user_id || null);
+      setMessage(currentlyMappedToMe ? `Unmapped student ${studentId} from your roster` : `Mapped student ${studentId} to your evaluations`);
+      loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to update student mapping');
+    }
+  };
 
   const handleInspectProblem = async (problemId: number) => {
     if (inspectProblemId === problemId) {
@@ -354,6 +437,13 @@ export const FacultyDashboard: React.FC = () => {
     }
     setEditSessionCpuMilli(s.cpu_milli || 2000);
     setEditSessionRamMib(s.ram_mib || 2048);
+    setEditSessionPerJobCpuMilli(s.per_job_cpu_milli || 500);
+    setEditSessionPerJobRamMib(s.per_job_ram_mib || 256);
+    setEditSessionMaxTabSwitches(s.max_tab_switches || 3);
+    setEditSessionTargetScope((s.target_scope as 'all_mapped' | 'selected') || 'all_mapped');
+    setEditSessionAllowPublicAfterEnd(s.allow_public_cases_after_end ?? true);
+    setEditSessionProblemIds(s.problem_ids || []);
+    setEditSessionStudentIds(s.student_ids || []);
   };
 
   const handleCreateSession = async (e: React.FormEvent) => {
@@ -388,14 +478,24 @@ export const FacultyDashboard: React.FC = () => {
         closes_at: endISO,
         cpu_milli: sessionCpuMilli,
         ram_mib: sessionRamMib,
+        per_job_cpu_milli: Math.min(sessionPerJobCpuMilli, sessionCpuMilli),
+        per_job_ram_mib: Math.min(sessionPerJobRamMib, sessionRamMib),
+        max_tab_switches: sessionMaxTabSwitches,
+        target_scope: sessionTargetScope,
+        allow_public_cases_after_end: sessionAllowPublicAfterEnd,
+        problem_ids: sessionProblemIds,
+        student_ids: sessionTargetScope === 'selected' ? sessionStudentIds : [],
       });
       setMessage(`Lab session '${sessionTitle}' scheduled successfully!`);
       setSessionTitle('');
       setOpensAt(getInitialStartTime());
       setClosesAt(getInitialEndTime());
-      setSessionResourcePreset('standard');
+      setSessionResourcePreset('micro512');
       setSessionCpuMilli(2000);
-      setSessionRamMib(2048);
+      setSessionRamMib(512);
+      setSessionPerJobCpuMilli(500);
+      setSessionPerJobRamMib(128);
+      setSessionStudentIds([]);
       loadData();
     } catch (err: any) {
       setError(err.message || 'Failed to create lab session');
@@ -436,6 +536,13 @@ export const FacultyDashboard: React.FC = () => {
         closes_at: endISO,
         cpu_milli: editSessionCpuMilli,
         ram_mib: editSessionRamMib,
+        per_job_cpu_milli: Math.min(editSessionPerJobCpuMilli, editSessionCpuMilli),
+        per_job_ram_mib: Math.min(editSessionPerJobRamMib, editSessionRamMib),
+        max_tab_switches: editSessionMaxTabSwitches,
+        target_scope: editSessionTargetScope,
+        allow_public_cases_after_end: editSessionAllowPublicAfterEnd,
+        problem_ids: editSessionProblemIds,
+        student_ids: editSessionTargetScope === 'selected' ? editSessionStudentIds : [],
       });
       setMessage(`Session #${editingSession.lab_session_id} updated successfully`);
       setEditingSession(null);
@@ -505,13 +612,13 @@ export const FacultyDashboard: React.FC = () => {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-1.5 p-1 glass-card border border-white/10 dark:border-white/10 border-slate-200">
+        <div className="flex flex-wrap items-center gap-1.5 p-1 glass-card border border-slate-200 dark:border-white/10">
           <button
             onClick={() => setActiveTab('sessions')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeTab === 'sessions'
-                ? 'bg-indigo-500/20 text-indigo-300 dark:text-indigo-300 text-indigo-800 border border-indigo-500/30'
-                : 'text-slate-400 hover:text-white dark:hover:text-slate-900'
+                ? 'bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 border border-indigo-500/30'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10'
             }`}
           >
             <Calendar className="w-3.5 h-3.5" /> Lab Sessions ({labSessions.length})
@@ -520,8 +627,8 @@ export const FacultyDashboard: React.FC = () => {
             onClick={() => setActiveTab('problems')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeTab === 'problems'
-                ? 'bg-indigo-500/20 text-indigo-300 dark:text-indigo-300 text-indigo-800 border border-indigo-500/30'
-                : 'text-slate-400 hover:text-white dark:hover:text-slate-900'
+                ? 'bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 border border-indigo-500/30'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10'
             }`}
           >
             <Cpu className="w-3.5 h-3.5" /> Problems & Test Cases ({problems.length})
@@ -530,8 +637,8 @@ export const FacultyDashboard: React.FC = () => {
             onClick={() => setActiveTab('students')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeTab === 'students'
-                ? 'bg-indigo-500/20 text-indigo-300 dark:text-indigo-300 text-indigo-800 border border-indigo-500/30'
-                : 'text-slate-400 hover:text-white dark:hover:text-slate-900'
+                ? 'bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 border border-indigo-500/30'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10'
             }`}
           >
             <Users className="w-3.5 h-3.5" /> Student Roster ({students.length})
@@ -584,7 +691,7 @@ export const FacultyDashboard: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 mb-1">Session Type</label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => setSessionKind('exam')}
@@ -594,7 +701,7 @@ export const FacultyDashboard: React.FC = () => {
                           : 'bg-white/5 text-slate-400 border-white/10'
                       }`}
                     >
-                      Examination (Class 1)
+                      Lab Exam (Proctored • Class 1)
                     </button>
                     <button
                       type="button"
@@ -605,9 +712,14 @@ export const FacultyDashboard: React.FC = () => {
                           : 'bg-white/5 text-slate-400 border-white/10'
                       }`}
                     >
-                      Standard Lab (Class 2)
+                      Normal Lab Session (Code Arena)
                     </button>
                   </div>
+                  <p className="text-[10px] text-slate-400 mt-1 font-mono">
+                    {sessionKind === 'exam'
+                      ? 'Enforces tab-lock (3 strikes), no copy/paste, Evaluations Tab timer & hidden private cases.'
+                      : 'Runs in Code Arena without tab-lock, copy/paste restrictions, or evaluation locks.'}
+                  </p>
                 </div>
 
                 <div className="space-y-2">
@@ -713,9 +825,9 @@ export const FacultyDashboard: React.FC = () => {
                         <label className="block text-[11px] font-semibold text-slate-300 mb-1">CPU (milli-cores)</label>
                         <input
                           type="number"
-                          min={500}
+                          min={250}
                           max={32000}
-                          step={500}
+                          step={250}
                           value={sessionCpuMilli}
                           onChange={(e) => setSessionCpuMilli(Number(e.target.value))}
                           className="glass-input w-full text-xs font-mono"
@@ -727,16 +839,135 @@ export const FacultyDashboard: React.FC = () => {
                         <label className="block text-[11px] font-semibold text-slate-300 mb-1">RAM (MiB)</label>
                         <input
                           type="number"
-                          min={256}
+                          min={128}
                           max={65536}
-                          step={256}
+                          step={128}
                           value={sessionRamMib}
                           onChange={(e) => setSessionRamMib(Number(e.target.value))}
                           className="glass-input w-full text-xs font-mono"
-                          placeholder="e.g. 2048"
+                          placeholder="e.g. 512"
                         />
-                        <span className="text-[10px] text-slate-400 font-mono">{(sessionRamMib / 1024).toFixed(1)} GB RAM</span>
+                        <span className="text-[10px] text-slate-400 font-mono">{(sessionRamMib / 1024).toFixed(2)} GB RAM</span>
                       </div>
+                    </div>
+                  )}
+
+                  {/* Per-Job Isolation & Proctoring Policy */}
+                  <div className="grid grid-cols-3 gap-2 pt-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Per-Job CPU (m)</label>
+                      <input
+                        type="number"
+                        min={100}
+                        max={sessionCpuMilli}
+                        step={100}
+                        value={sessionPerJobCpuMilli}
+                        onChange={(e) => setSessionPerJobCpuMilli(Number(e.target.value))}
+                        className="glass-input w-full text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Per-Job RAM (MiB)</label>
+                      <input
+                        type="number"
+                        min={64}
+                        max={sessionRamMib}
+                        step={64}
+                        value={sessionPerJobRamMib}
+                        onChange={(e) => setSessionPerJobRamMib(Number(e.target.value))}
+                        className="glass-input w-full text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Max Tab Strikes</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={sessionMaxTabSwitches}
+                        onChange={(e) => setSessionMaxTabSwitches(Number(e.target.value))}
+                        className="glass-input w-full text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Problems Selection */}
+                  <div className="pt-2 space-y-1.5">
+                    <label className="block text-[11px] font-semibold text-slate-300">
+                      Assign Problems ({sessionProblemIds.length} selected)
+                    </label>
+                    <div className="max-h-32 overflow-y-auto p-2 rounded-xl bg-slate-900/60 border border-white/10 space-y-1">
+                      {problems.map((p) => {
+                        const checked = sessionProblemIds.includes(p.problem_id);
+                        return (
+                          <label key={p.problem_id} className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer hover:text-white">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSessionProblemIds((prev) => [...prev, p.problem_id]);
+                                } else {
+                                  setSessionProblemIds((prev) => prev.filter((id) => id !== p.problem_id));
+                                }
+                              }}
+                              className="rounded border-slate-600"
+                            />
+                            <span className="font-mono text-sky-400">#{p.problem_id}</span>
+                            <span className="truncate">{p.title}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Student Eligibility Scope + Public Cases Rule */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Eligible Students</label>
+                      <select
+                        value={sessionTargetScope}
+                        onChange={(e) => setSessionTargetScope(e.target.value as any)}
+                        className="glass-input w-full text-xs"
+                      >
+                        <option value="all_mapped">All My Mapped Students</option>
+                        <option value="selected">Selected Students Only</option>
+                      </select>
+                    </div>
+                    <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer pt-4">
+                      <input
+                        type="checkbox"
+                        checked={sessionAllowPublicAfterEnd}
+                        onChange={(e) => setSessionAllowPublicAfterEnd(e.target.checked)}
+                        className="rounded border-slate-600"
+                      />
+                      <span>Reveal public cases only after end</span>
+                    </label>
+                  </div>
+
+                  {sessionTargetScope === 'selected' && (
+                    <div className="max-h-28 overflow-y-auto p-2 rounded-xl bg-slate-900/60 border border-white/10 space-y-1">
+                      {students.map((st) => {
+                        const checked = sessionStudentIds.includes(st.user_id);
+                        return (
+                          <label key={st.user_id} className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSessionStudentIds((prev) => [...prev, st.user_id]);
+                                } else {
+                                  setSessionStudentIds((prev) => prev.filter((id) => id !== st.user_id));
+                                }
+                              }}
+                              className="rounded border-slate-600"
+                            />
+                            <span className="font-mono text-sky-400">{st.user_id}</span>
+                            <span className="truncate">{st.full_name}</span>
+                          </label>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -779,12 +1010,18 @@ export const FacultyDashboard: React.FC = () => {
                         <div className="text-[11px] text-indigo-400 dark:text-indigo-400 text-indigo-600 font-mono flex items-center gap-1.5 mt-1">
                           <Cpu className="w-3 h-3 flex-shrink-0" />
                           <span>
-                            Allocated: <strong>{(((s.cpu_milli ?? 2000)) / 1000).toFixed(1)} Cores</strong> ({s.cpu_milli ?? 2000}m) • <strong>{(((s.ram_mib ?? 2048)) / 1024).toFixed(1)} GB</strong> ({s.ram_mib ?? 2048} MiB)
+                            Pool: <strong>{(((s.cpu_milli ?? 2000)) / 1000).toFixed(1)}c</strong> ({s.cpu_milli ?? 2000}m) • <strong>{s.ram_mib ?? 2048} MiB</strong> • Per Job: {s.per_job_ram_mib ?? 256} MiB
                           </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono mt-1 flex flex-wrap gap-3">
+                          <span>Problems: {s.problem_ids?.length || 0}</span>
+                          <span>Participants: {s.participant_count ?? 0}</span>
+                          <span>Max Tab Strikes: {s.max_tab_switches ?? 3}</span>
+                          <span>Scope: {s.target_scope === 'selected' ? 'Selected Roster' : 'Mapped Students'}</span>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
                         {(() => {
                           const now = new Date();
                           const opens = normalizeDate(s.opens_at) || new Date(s.opens_at);
@@ -810,6 +1047,28 @@ export const FacultyDashboard: React.FC = () => {
                             );
                           }
                         })()}
+                        <button
+                          onClick={() => handleOpenAnalytics(s.lab_session_id, 'leaderboard')}
+                          className="p-1.5 rounded-lg text-amber-400 hover:bg-amber-500/10 transition-colors"
+                          title="Leaderboard & History"
+                        >
+                          <Trophy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleOpenAnalytics(s.lab_session_id, 'report')}
+                          className="p-1.5 rounded-lg text-emerald-400 hover:bg-emerald-500/10 transition-colors"
+                          title="View Faculty Report"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDownloadFacultyPdf(s.lab_session_id)}
+                          disabled={downloadingSessionPdf === s.lab_session_id}
+                          className="p-1.5 rounded-lg text-cyan-400 hover:bg-cyan-500/10 transition-colors"
+                          title="Download Faculty PDF Report"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           onClick={() => startEditingSession(s)}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-sky-500/10 transition-colors"
@@ -1215,44 +1474,97 @@ export const FacultyDashboard: React.FC = () => {
           {/* Student Roster Table (7 cols) */}
           <div className="lg:col-span-7">
             <div className="glass-card p-5 border border-white/10 dark:border-white/10 border-slate-200 shadow-xl">
-              <h2 className="font-bold text-slate-100 dark:text-slate-100 text-slate-900 text-sm mb-4">
-                Registered Students ({students.length})
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                  Registered Students ({students.filter((st) => !rosterFilterMapped || (st.mapped_faculty_ids || (st.faculty_id ? [st.faculty_id] : [])).includes(user?.user_id || '')).length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setRosterFilterMapped((v) => !v)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${
+                    rosterFilterMapped
+                      ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                      : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10'
+                  }`}
+                >
+                  {rosterFilterMapped ? 'Showing: My Mapped Students' : 'Filter: My Mapped Students'}
+                </button>
+              </div>
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono">
                   <thead>
-                    <tr className="border-b border-white/10 dark:border-white/10 border-slate-200 text-slate-400 uppercase text-[11px]">
+                    <tr className="border-b border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 uppercase text-[11px]">
                       <th className="pb-2.5">Student ID</th>
-                      <th className="pb-2.5">Name</th>
-                      <th className="pb-2.5">Email</th>
-                      <th className="pb-2.5 text-center">Submissions</th>
+                      <th className="pb-2.5">Name &amp; Email</th>
+                      <th className="pb-2.5">Mapped Professors</th>
+                      <th className="pb-2.5 text-center">Jobs</th>
                       <th className="pb-2.5 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/5 dark:divide-white/5 divide-slate-200">
-                    {students.map((st) => (
-                      <tr key={st.user_id} className="hover:bg-white/5">
-                        <td className="py-2.5 font-bold text-sky-400">{st.user_id}</td>
-                        <td className="py-2.5 text-slate-200 dark:text-slate-200 text-slate-900 font-sans">{st.full_name}</td>
-                        <td className="py-2.5 text-slate-400 text-[11px]">{st.email}</td>
+                  <tbody className="divide-y divide-slate-200 dark:divide-white/5">
+                    {students
+                      .filter((st) => {
+                        const mappedList: string[] = st.mapped_faculty_ids || (st.faculty_id ? [st.faculty_id] : []);
+                        return !rosterFilterMapped || mappedList.includes(user?.user_id || '');
+                      })
+                      .map((st) => {
+                        const mappedList: string[] = st.mapped_faculty_ids || (st.faculty_id ? [st.faculty_id] : []);
+                        const mappedNames: string[] = st.mapped_faculty_names || (st.faculty_name ? [st.faculty_name] : mappedList);
+                        const mappedToMe = Boolean(user?.user_id && mappedList.includes(user.user_id));
+                        return (
+                      <tr key={st.user_id} className="hover:bg-slate-100 dark:hover:bg-white/5">
+                        <td className="py-2.5 font-bold text-sky-700 dark:text-sky-400">{st.user_id}</td>
+                        <td className="py-2.5 text-slate-900 dark:text-slate-200 font-sans">
+                          <div>{st.full_name}</div>
+                          <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                            {st.email}
+                          </div>
+                        </td>
+                        <td className="py-2.5 text-[11px]">
+                          {mappedNames.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {mappedNames.map((fn: string, i: number) => (
+                                <span
+                                  key={i}
+                                  className={`px-2 py-0.5 rounded font-sans text-[10px] ${
+                                    mappedList[i] === user?.user_id
+                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold'
+                                      : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {fn}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-amber-700 dark:text-amber-400">Unmapped</span>
+                          )}
+                        </td>
                         <td className="py-2.5 text-center">
-                          <span className="px-2 py-0.5 rounded bg-white/5 text-slate-300 font-bold">
-                            {st.job_count} jobs
+                          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-800 dark:text-slate-300 font-bold">
+                            {st.job_count}
                           </span>
                         </td>
                         <td className="py-2.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              onClick={() => handleToggleStudentMapping(st.user_id, mappedToMe)}
+                              className={`p-1 rounded transition-colors ${mappedToMe ? 'text-amber-600 dark:text-amber-400 hover:bg-amber-500/10' : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10'}`}
+                              title={mappedToMe ? 'Unmap student from me' : 'Map student to me'}
+                            >
+                              {mappedToMe ? <UserMinus className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                            </button>
                             <button
                               onClick={() => setEditingStudent({ ...st })}
-                              className="p-1 rounded text-slate-400 hover:text-sky-400 hover:bg-sky-500/10 transition-colors"
+                              className="p-1 rounded text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-500/10 transition-colors"
                               title="Edit student details"
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
                             <button
                               onClick={() => handleDeleteStudent(st.user_id, st.full_name)}
-                              className="p-1 rounded text-rose-400 hover:bg-rose-500/10 transition-colors"
+                              className="p-1 rounded text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
                               title="Remove student"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1260,7 +1572,7 @@ export const FacultyDashboard: React.FC = () => {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                    );})}
                   </tbody>
                 </table>
               </div>
@@ -1585,7 +1897,7 @@ export const FacultyDashboard: React.FC = () => {
                     Required Compute Resources
                   </label>
                   <span className="text-[10px] text-indigo-400 font-mono">
-                    {(editSessionCpuMilli / 1000).toFixed(1)} Cores • {(editSessionRamMib / 1024).toFixed(1)} GB
+                    {(editSessionCpuMilli / 1000).toFixed(1)} Cores • {editSessionRamMib} MiB
                   </span>
                 </div>
 
@@ -1610,30 +1922,94 @@ export const FacultyDashboard: React.FC = () => {
                       <label className="block text-[10px] text-slate-400 mb-1">CPU (milli-cores)</label>
                       <input
                         type="number"
-                        min={500}
+                        min={250}
                         max={32000}
-                        step={500}
+                        step={250}
                         value={editSessionCpuMilli}
                         onChange={(e) => setEditSessionCpuMilli(Number(e.target.value))}
                         className="glass-input w-full text-xs font-mono"
                       />
-                      <span className="text-[9px] text-slate-400 font-mono">{(editSessionCpuMilli / 1000).toFixed(1)} Cores</span>
                     </div>
                     <div>
                       <label className="block text-[10px] text-slate-400 mb-1">RAM (MiB)</label>
                       <input
                         type="number"
-                        min={256}
+                        min={128}
                         max={65536}
-                        step={256}
+                        step={128}
                         value={editSessionRamMib}
                         onChange={(e) => setEditSessionRamMib(Number(e.target.value))}
                         className="glass-input w-full text-xs font-mono"
                       />
-                      <span className="text-[9px] text-slate-400 font-mono">{(editSessionRamMib / 1024).toFixed(1)} GB</span>
                     </div>
                   </div>
                 )}
+
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">Per-Job CPU (m)</label>
+                    <input
+                      type="number"
+                      min={100}
+                      max={editSessionCpuMilli}
+                      step={100}
+                      value={editSessionPerJobCpuMilli}
+                      onChange={(e) => setEditSessionPerJobCpuMilli(Number(e.target.value))}
+                      className="glass-input w-full text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">Per-Job RAM (MiB)</label>
+                    <input
+                      type="number"
+                      min={64}
+                      max={editSessionRamMib}
+                      step={64}
+                      value={editSessionPerJobRamMib}
+                      onChange={(e) => setEditSessionPerJobRamMib(Number(e.target.value))}
+                      className="glass-input w-full text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">Max Strikes</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={editSessionMaxTabSwitches}
+                      onChange={(e) => setEditSessionMaxTabSwitches(Number(e.target.value))}
+                      className="glass-input w-full text-xs font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] text-slate-400 mb-1">
+                    Assigned Problems ({editSessionProblemIds.length})
+                  </label>
+                  <div className="max-h-24 overflow-y-auto p-2 rounded-xl bg-slate-900/60 border border-white/10 space-y-1">
+                    {problems.map((p) => {
+                      const checked = editSessionProblemIds.includes(p.problem_id);
+                      return (
+                        <label key={p.problem_id} className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setEditSessionProblemIds((prev) => [...prev, p.problem_id]);
+                              } else {
+                                setEditSessionProblemIds((prev) => prev.filter((id) => id !== p.problem_id));
+                              }
+                            }}
+                          />
+                          <span className="font-mono text-sky-400">#{p.problem_id}</span>
+                          <span className="truncate">{p.title}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
@@ -1653,6 +2029,239 @@ export const FacultyDashboard: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* FACULTY EVALUATION ANALYTICS, LEADERBOARD & PDF REPORT MODAL */}
+      {/* ======================================================== */}
+      {reportModalSessionId && facultyReport && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div className="glass-card w-full max-w-5xl max-h-[90vh] overflow-y-auto p-6 border border-white/15 shadow-2xl space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
+              <div>
+                <h3 className="font-bold text-slate-100 text-base flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-emerald-400" />
+                  {facultyReport.session?.title} — Faculty Report &amp; Leaderboard
+                </h3>
+                <p className="text-xs text-slate-400 font-mono mt-0.5">
+                  {facultyReport.session?.opens_at_ist} ➔ {facultyReport.session?.closes_at_ist} | Pool: {facultyReport.session?.cpu_milli}m / {facultyReport.session?.ram_mib} MiB
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handleDownloadFacultyPdf(reportModalSessionId)}
+                  disabled={downloadingSessionPdf === reportModalSessionId}
+                  className="tactile-btn tactile-btn-primary px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {downloadingSessionPdf === reportModalSessionId ? 'Generating PDF...' : 'Download Faculty PDF'}
+                </button>
+                <button
+                  onClick={() => {
+                    setReportModalSessionId(null);
+                    setFacultyReport(null);
+                    setSessionHistoryData(null);
+                  }}
+                  className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Sub-Tabs */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setReportModalTab('report')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
+                  reportModalTab === 'report' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'text-slate-400'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Batch Report
+              </button>
+              <button
+                onClick={() => setReportModalTab('leaderboard')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
+                  reportModalTab === 'leaderboard' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'text-slate-400'
+                }`}
+              >
+                <Trophy className="w-3.5 h-3.5" />
+                Leaderboard ({(facultyReport.leaderboard || []).length})
+              </button>
+              <button
+                onClick={() => setReportModalTab('history')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
+                  reportModalTab === 'history' ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30' : 'text-slate-400'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                Session History &amp; Strikes ({(sessionHistoryData?.jobs || []).length})
+              </button>
+            </div>
+
+            {/* KPI Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-3 rounded-xl bg-slate-900/70 border border-white/10">
+                <span className="text-[10px] uppercase text-slate-400">Participated</span>
+                <div className="text-base font-bold text-slate-100 font-mono">
+                  {facultyReport.summary?.participants_count} / {facultyReport.summary?.eligible_count}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-900/70 border border-white/10">
+                <span className="text-[10px] uppercase text-slate-400">Submissions / Queued</span>
+                <div className="text-base font-bold text-sky-300 font-mono">
+                  {facultyReport.summary?.total_submissions} ({facultyReport.summary?.queued_jobs_count} queued)
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-900/70 border border-white/10">
+                <span className="text-[10px] uppercase text-slate-400">Avg Score / Pass %</span>
+                <div className="text-base font-bold text-emerald-300 font-mono">
+                  {Number(facultyReport.summary?.avg_score_pct || 0).toFixed(1)}% · {Number(facultyReport.summary?.pass_rate_pct || 0).toFixed(1)}%
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-900/70 border border-white/10">
+                <span className="text-[10px] uppercase text-slate-400">Tab Strikes / Disqualified</span>
+                <div className="text-base font-bold text-amber-300 font-mono">
+                  {facultyReport.summary?.total_tab_strikes} ({facultyReport.summary?.disqualified_count} dq)
+                </div>
+              </div>
+            </div>
+
+            {reportModalTab === 'report' && (
+              <div className="space-y-4">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">Problem Breakdown &amp; Complexity</h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-white/10 text-slate-400 text-[11px]">
+                        <th className="py-2 px-3">ID</th>
+                        <th className="py-2 px-3">Title</th>
+                        <th className="py-2 px-3">Attempts</th>
+                        <th className="py-2 px-3">Accepted</th>
+                        <th className="py-2 px-3">Avg ms</th>
+                        <th className="py-2 px-3">Dominant Complexity</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {(facultyReport.problems || []).map((p: any) => (
+                        <tr key={p.problem_id}>
+                          <td className="py-2 px-3 font-mono text-sky-400">#{p.problem_id}</td>
+                          <td className="py-2 px-3 font-semibold">{p.title}</td>
+                          <td className="py-2 px-3 font-mono">{p.attempts_count}</td>
+                          <td className="py-2 px-3 font-mono text-emerald-300">{p.accepted_count} ({p.pass_rate_pct}%)</td>
+                          <td className="py-2 px-3 font-mono">{p.avg_runtime_ms} ms</td>
+                          <td className="py-2 px-3 font-mono text-purple-300">{p.dominant_time_complexity}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {reportModalTab === 'leaderboard' && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-white/10 text-slate-400 text-[11px] uppercase">
+                      <th className="py-2 px-3">Rank</th>
+                      <th className="py-2 px-3">USN</th>
+                      <th className="py-2 px-3">Name</th>
+                      <th className="py-2 px-3">Solved</th>
+                      <th className="py-2 px-3">Score</th>
+                      <th className="py-2 px-3">Problem Submit Time</th>
+                      <th className="py-2 px-3">Runtime</th>
+                      <th className="py-2 px-3">Tries</th>
+                      <th className="py-2 px-3">Strikes</th>
+                      <th className="py-2 px-3">Status</th>
+                      <th className="py-2 px-3 text-right">Student PDF</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {(facultyReport.leaderboard || []).map((row: LeaderboardEntry) => (
+                      <tr key={row.student_id}>
+                        <td className="py-2 px-3 font-mono font-bold text-amber-300">#{row.rank}</td>
+                        <td className="py-2 px-3 font-mono">{row.student_id}</td>
+                        <td className="py-2 px-3">{row.student_name}</td>
+                        <td className="py-2 px-3 font-mono text-emerald-300">{row.problems_solved}/{row.total_problems}</td>
+                        <td className="py-2 px-3 font-mono font-bold">{row.total_score.toFixed(1)}%</td>
+                        <td className="py-2 px-3 font-mono text-[11px]">
+                          <div>{row.problem_submit_ist || row.submitted_at_ist}</div>
+                          {row.cumulative_time_label && row.cumulative_time_label !== '-' && (
+                            <span className="text-[10px] text-sky-400">+{row.cumulative_time_label}</span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 font-mono">{row.avg_time_ms} ms</td>
+                        <td className="py-2 px-3 font-mono">{row.total_attempts ?? '-'}</td>
+                        <td className="py-2 px-3 font-mono">{row.tab_switch_strikes}</td>
+                        <td className="py-2 px-3 uppercase font-mono text-[10px]">{row.status}</td>
+                        <td className="py-2 px-3 text-right">
+                          <button
+                            onClick={() => api.downloadStudentReportPdf(reportModalSessionId, row.student_id)}
+                            className="px-2 py-1 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 text-[11px] font-semibold inline-flex items-center gap-1"
+                          >
+                            <Download className="w-3 h-3" /> PDF
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {reportModalTab === 'history' && sessionHistoryData && (
+              <div className="space-y-4">
+                {Array.isArray(sessionHistoryData.strike_logs) && sessionHistoryData.strike_logs.length > 0 && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
+                    <h4 className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4" />
+                      Tab-Lock Strike Log ({sessionHistoryData.strike_logs.length})
+                    </h4>
+                    <div className="max-h-36 overflow-y-auto text-[11px] font-mono space-y-1 text-amber-200">
+                      {sessionHistoryData.strike_logs.map((sl: any, idx: number) => (
+                        <div key={idx}>
+                          [{sl.timestamp_ist}] {sl.student_id} ({sl.student_name}) — Strike #{sl.strike_number}: {sl.reason}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="overflow-x-auto max-h-72">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-white/10 text-slate-400 text-[11px] uppercase">
+                        <th className="py-2 px-3">Job</th>
+                        <th className="py-2 px-3">Student</th>
+                        <th className="py-2 px-3">Problem</th>
+                        <th className="py-2 px-3">Lang</th>
+                        <th className="py-2 px-3">State / Verdict</th>
+                        <th className="py-2 px-3">Slice</th>
+                        <th className="py-2 px-3">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5 font-mono text-[11px]">
+                      {(sessionHistoryData.jobs || []).map((j: any) => (
+                        <tr key={j.job_id}>
+                          <td className="py-2 px-3 text-sky-400">#{j.job_id}</td>
+                          <td className="py-2 px-3">{j.user_id}</td>
+                          <td className="py-2 px-3 font-sans">{j.problem_title || `Problem #${j.problem_id}`}</td>
+                          <td className="py-2 px-3 uppercase">{j.language}</td>
+                          <td className="py-2 px-3">{j.verdict || j.state}</td>
+                          <td className="py-2 px-3">{j.cpu_milli}m / {j.ram_mib}MiB</td>
+                          <td className="py-2 px-3">{j.submitted_at_ist}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

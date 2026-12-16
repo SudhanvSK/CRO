@@ -9,6 +9,7 @@ import logging
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 from app.core.config import settings
 from app.models.users import User, LoginSession
@@ -23,7 +24,7 @@ logger = logging.getLogger("cro.e4.auth")
 class AuthService:
     @staticmethod
     def hash_password(password: str) -> str:
-        salt = bcrypt.gensalt(rounds=12)
+        salt = bcrypt.gensalt(rounds=10)
         return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
 
     @staticmethod
@@ -60,7 +61,8 @@ class AuthService:
     def authenticate_and_create_session(
         self, session: Session, user_id: str, password: str
     ) -> Optional[TokenResponse]:
-        user = session.query(User).filter(User.user_id == user_id).first()
+        norm_uid = (user_id or "").strip().lower()
+        user = session.query(User).filter(func.lower(User.user_id) == norm_uid).first()
         if not user or not self.verify_password(password, user.password_hash):
             return None
 
@@ -90,7 +92,10 @@ class AuthService:
             user_id=user.user_id,
             role=UserRole(user.role),
             full_name=user.full_name,
-            expires_at=expires_at
+            expires_at=expires_at,
+            faculty_id=getattr(user, "faculty_id", None),
+            mobile_number=getattr(user, "mobile_number", None),
+            avatar_id=getattr(user, "avatar_id", None) or "avatar-1",
         )
 
     def validate_session(self, session: Session, raw_token: str) -> Optional[SessionUser]:
@@ -116,7 +121,10 @@ class AuthService:
             user_id=user.user_id,
             role=UserRole(user.role),
             full_name=user.full_name,
-            email=user.email
+            email=user.email,
+            faculty_id=getattr(user, "faculty_id", None),
+            mobile_number=getattr(user, "mobile_number", None),
+            avatar_id=getattr(user, "avatar_id", None) or "avatar-1",
         )
 
     def revoke_session(self, session: Session, raw_token: str) -> bool:
