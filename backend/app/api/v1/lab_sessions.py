@@ -872,6 +872,12 @@ def list_lab_sessions(
     return items
 
 
+LAB_FIXED_CPU_MILLI = 1000
+LAB_FIXED_RAM_MIB = 256
+LAB_FIXED_PER_JOB_CPU_MILLI = 500
+LAB_FIXED_PER_JOB_RAM_MIB = 128
+
+
 @router.post("", response_model=LabSessionItem, status_code=status.HTTP_201_CREATED)
 def create_lab_session(
     req: CreateLabSessionRequest,
@@ -887,11 +893,22 @@ def create_lab_session(
     if closes_naive <= opens_naive:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="closes_at must be strictly after opens_at")
 
-    if req.per_job_cpu_milli > req.cpu_milli or req.per_job_ram_mib > req.ram_mib:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Per-job resource slice cannot exceed total session CPU/RAM budget.",
-        )
+    if req.kind == "lab":
+        # Normal Lab sessions (Class 2 low priority) use a fixed lower resource pool than Evaluations
+        eff_cpu_milli = LAB_FIXED_CPU_MILLI
+        eff_ram_mib = LAB_FIXED_RAM_MIB
+        eff_per_job_cpu = LAB_FIXED_PER_JOB_CPU_MILLI
+        eff_per_job_ram = LAB_FIXED_PER_JOB_RAM_MIB
+    else:
+        eff_cpu_milli = req.cpu_milli
+        eff_ram_mib = req.ram_mib
+        eff_per_job_cpu = req.per_job_cpu_milli
+        eff_per_job_ram = req.per_job_ram_mib
+        if eff_per_job_cpu > eff_cpu_milli or eff_per_job_ram > eff_ram_mib:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Per-job resource slice cannot exceed total session CPU/RAM budget.",
+            )
 
     target_scope = req.target_scope if req.target_scope in ("all_mapped", "selected") else "all_mapped"
 
@@ -901,10 +918,10 @@ def create_lab_session(
         kind=req.kind,
         opens_at=opens_naive,
         closes_at=closes_naive,
-        cpu_milli=req.cpu_milli,
-        ram_mib=req.ram_mib,
-        per_job_cpu_milli=req.per_job_cpu_milli,
-        per_job_ram_mib=req.per_job_ram_mib,
+        cpu_milli=eff_cpu_milli,
+        ram_mib=eff_ram_mib,
+        per_job_cpu_milli=eff_per_job_cpu,
+        per_job_ram_mib=eff_per_job_ram,
         max_tab_switches=req.max_tab_switches,
         target_scope=target_scope,
         allow_public_cases_after_end=req.allow_public_cases_after_end,
@@ -966,16 +983,22 @@ def update_lab_session(
     if _to_naive_utc(sess.closes_at) <= _to_naive_utc(sess.opens_at):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="closes_at must be strictly after opens_at")
 
-    if req.cpu_milli is not None:
-        sess.cpu_milli = req.cpu_milli
-    if req.ram_mib is not None:
-        sess.ram_mib = req.ram_mib
-    if req.per_job_cpu_milli is not None:
-        sess.per_job_cpu_milli = req.per_job_cpu_milli
-    if req.per_job_ram_mib is not None:
-        sess.per_job_ram_mib = req.per_job_ram_mib
-    if sess.per_job_cpu_milli > sess.cpu_milli or sess.per_job_ram_mib > sess.ram_mib:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Per-job slice cannot exceed session budget")
+    if sess.kind == "lab":
+        sess.cpu_milli = LAB_FIXED_CPU_MILLI
+        sess.ram_mib = LAB_FIXED_RAM_MIB
+        sess.per_job_cpu_milli = LAB_FIXED_PER_JOB_CPU_MILLI
+        sess.per_job_ram_mib = LAB_FIXED_PER_JOB_RAM_MIB
+    else:
+        if req.cpu_milli is not None:
+            sess.cpu_milli = req.cpu_milli
+        if req.ram_mib is not None:
+            sess.ram_mib = req.ram_mib
+        if req.per_job_cpu_milli is not None:
+            sess.per_job_cpu_milli = req.per_job_cpu_milli
+        if req.per_job_ram_mib is not None:
+            sess.per_job_ram_mib = req.per_job_ram_mib
+        if sess.per_job_cpu_milli > sess.cpu_milli or sess.per_job_ram_mib > sess.ram_mib:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Per-job slice cannot exceed session budget")
 
     if req.max_tab_switches is not None:
         sess.max_tab_switches = req.max_tab_switches

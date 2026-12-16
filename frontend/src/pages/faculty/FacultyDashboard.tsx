@@ -33,13 +33,18 @@ interface ResourcePreset {
   description: string;
 }
 
+const FIXED_LAB_CPU_MILLI = 1000;
+const FIXED_LAB_RAM_MIB = 256;
+const FIXED_LAB_PER_JOB_CPU_MILLI = 500;
+const FIXED_LAB_PER_JOB_RAM_MIB = 128;
+
 const RESOURCE_PRESETS: ResourcePreset[] = [
   { id: 'micro512', name: 'Batch Eval Pool (512 MiB Cap)', cpu_milli: 2000, ram_mib: 512, description: '2.0 Cores CPU • 512 MiB RAM (Queues batch submissions smoothly when pool saturates)' },
-  { id: 'standard', name: 'Standard Lab', cpu_milli: 2000, ram_mib: 2048, description: '2.0 Cores CPU • 2 GB RAM (Basic coding/scripting)' },
-  { id: 'exam', name: 'Intermediate Exam', cpu_milli: 4000, ram_mib: 4096, description: '4.0 Cores CPU • 4 GB RAM (Medium multi-threading / tests)' },
-  { id: 'heavy', name: 'Heavy Compute Lab', cpu_milli: 8000, ram_mib: 8192, description: '8.0 Cores CPU • 8 GB RAM (Complex algorithms / large sets)' },
-  { id: 'ai', name: 'Data Science & AI Lab', cpu_milli: 12000, ram_mib: 16384, description: '12.0 Cores CPU • 16 GB RAM (Heavy matrix / ML workflows)' },
-  { id: 'cluster', name: 'High-Performance Cluster', cpu_milli: 16000, ram_mib: 20480, description: '16.0 Cores CPU • 20 GB RAM (Peak concurrent cluster batch)' },
+  { id: 'standard', name: 'Standard Eval Pool', cpu_milli: 2000, ram_mib: 2048, description: '2.0 Cores CPU • 2 GB RAM (Standard coding evaluation pool)' },
+  { id: 'exam', name: 'Intermediate Exam Pool', cpu_milli: 4000, ram_mib: 4096, description: '4.0 Cores CPU • 4 GB RAM (Medium multi-threading / tests)' },
+  { id: 'heavy', name: 'Heavy Compute Eval Pool', cpu_milli: 8000, ram_mib: 8192, description: '8.0 Cores CPU • 8 GB RAM (Complex algorithms / large sets)' },
+  { id: 'ai', name: 'Data Science & AI Eval Pool', cpu_milli: 12000, ram_mib: 16384, description: '12.0 Cores CPU • 16 GB RAM (Heavy matrix / ML workflows)' },
+  { id: 'cluster', name: 'High-Performance Eval Cluster', cpu_milli: 16000, ram_mib: 20480, description: '16.0 Cores CPU • 20 GB RAM (Peak concurrent cluster batch)' },
   { id: 'custom', name: 'Custom Resource Specification...', cpu_milli: 2000, ram_mib: 2048, description: 'Manually specify custom CPU and RAM limits' }
 ];
 
@@ -471,15 +476,20 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
 
     setLoading(true);
     try {
+      const effectiveCpu = sessionKind === 'lab' ? FIXED_LAB_CPU_MILLI : sessionCpuMilli;
+      const effectiveRam = sessionKind === 'lab' ? FIXED_LAB_RAM_MIB : sessionRamMib;
+      const effectivePerJobCpu = sessionKind === 'lab' ? FIXED_LAB_PER_JOB_CPU_MILLI : Math.min(sessionPerJobCpuMilli, effectiveCpu);
+      const effectivePerJobRam = sessionKind === 'lab' ? FIXED_LAB_PER_JOB_RAM_MIB : Math.min(sessionPerJobRamMib, effectiveRam);
+
       await api.createLabSession({
         title: sessionTitle.trim(),
         kind: sessionKind,
         opens_at: startISO,
         closes_at: endISO,
-        cpu_milli: sessionCpuMilli,
-        ram_mib: sessionRamMib,
-        per_job_cpu_milli: Math.min(sessionPerJobCpuMilli, sessionCpuMilli),
-        per_job_ram_mib: Math.min(sessionPerJobRamMib, sessionRamMib),
+        cpu_milli: effectiveCpu,
+        ram_mib: effectiveRam,
+        per_job_cpu_milli: effectivePerJobCpu,
+        per_job_ram_mib: effectivePerJobRam,
         max_tab_switches: sessionMaxTabSwitches,
         target_scope: sessionTargetScope,
         allow_public_cases_after_end: sessionAllowPublicAfterEnd,
@@ -529,15 +539,20 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
 
     setLoading(true);
     try {
+      const effectiveCpu = editSessionKind === 'lab' ? FIXED_LAB_CPU_MILLI : editSessionCpuMilli;
+      const effectiveRam = editSessionKind === 'lab' ? FIXED_LAB_RAM_MIB : editSessionRamMib;
+      const effectivePerJobCpu = editSessionKind === 'lab' ? FIXED_LAB_PER_JOB_CPU_MILLI : Math.min(editSessionPerJobCpuMilli, effectiveCpu);
+      const effectivePerJobRam = editSessionKind === 'lab' ? FIXED_LAB_PER_JOB_RAM_MIB : Math.min(editSessionPerJobRamMib, effectiveRam);
+
       await api.updateLabSession(editingSession.lab_session_id, {
         title: editSessionTitle.trim(),
         kind: editSessionKind,
         opens_at: startISO,
         closes_at: endISO,
-        cpu_milli: editSessionCpuMilli,
-        ram_mib: editSessionRamMib,
-        per_job_cpu_milli: Math.min(editSessionPerJobCpuMilli, editSessionCpuMilli),
-        per_job_ram_mib: Math.min(editSessionPerJobRamMib, editSessionRamMib),
+        cpu_milli: effectiveCpu,
+        ram_mib: effectiveRam,
+        per_job_cpu_milli: effectivePerJobCpu,
+        per_job_ram_mib: effectivePerJobRam,
         max_tab_switches: editSessionMaxTabSwitches,
         target_scope: editSessionTargetScope,
         allow_public_cases_after_end: editSessionAllowPublicAfterEnd,
@@ -792,104 +807,123 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                   )}
                 </div>
 
-                {/* Resource Allocation Dropdown */}
+                {/* Resource Allocation (Eval dropdown vs Fixed Low-Priority Lab Pool) */}
                 <div className="space-y-2 pt-2 border-t border-white/5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 flex items-center gap-1.5">
-                      <Cpu className="w-3.5 h-3.5 text-indigo-400" />
-                      Required Compute Resources
-                    </label>
-                    <span className="text-[10px] text-indigo-400 font-mono">
-                      {(sessionCpuMilli / 1000).toFixed(1)} Cores • {(sessionRamMib / 1024).toFixed(1)} GB
-                    </span>
-                  </div>
-
-                  <select
-                    value={sessionResourcePreset}
-                    onChange={(e) => handlePresetChange(e.target.value)}
-                    className="glass-input w-full text-xs"
-                  >
-                    {RESOURCE_PRESETS.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.cpu_milli}m CPU, {p.ram_mib} MiB RAM)
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-slate-400 dark:text-slate-400 text-slate-500 font-mono">
-                    {RESOURCE_PRESETS.find((p) => p.id === sessionResourcePreset)?.description}
-                  </p>
-
-                  {sessionResourcePreset === 'custom' && (
-                    <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-white/5 border border-white/10 animate-fade-in">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-300 mb-1">CPU (milli-cores)</label>
-                        <input
-                          type="number"
-                          min={250}
-                          max={32000}
-                          step={250}
-                          value={sessionCpuMilli}
-                          onChange={(e) => setSessionCpuMilli(Number(e.target.value))}
-                          className="glass-input w-full text-xs font-mono"
-                          placeholder="e.g. 2000"
-                        />
-                        <span className="text-[10px] text-slate-400 font-mono">{(sessionCpuMilli / 1000).toFixed(1)} CPU Cores</span>
+                  {sessionKind === 'exam' ? (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold text-slate-300 dark:text-slate-300 text-slate-700 flex items-center gap-1.5">
+                          <Cpu className="w-3.5 h-3.5 text-indigo-400" />
+                          Required Compute Resources (Eval Pool)
+                        </label>
+                        <span className="text-[10px] text-indigo-400 font-mono">
+                          {(sessionCpuMilli / 1000).toFixed(1)} Cores • {(sessionRamMib / 1024).toFixed(1)} GB
+                        </span>
                       </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-300 mb-1">RAM (MiB)</label>
-                        <input
-                          type="number"
-                          min={128}
-                          max={65536}
-                          step={128}
-                          value={sessionRamMib}
-                          onChange={(e) => setSessionRamMib(Number(e.target.value))}
-                          className="glass-input w-full text-xs font-mono"
-                          placeholder="e.g. 512"
-                        />
-                        <span className="text-[10px] text-slate-400 font-mono">{(sessionRamMib / 1024).toFixed(2)} GB RAM</span>
+
+                      <select
+                        value={sessionResourcePreset}
+                        onChange={(e) => handlePresetChange(e.target.value)}
+                        className="glass-input w-full text-xs"
+                      >
+                        {RESOURCE_PRESETS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.cpu_milli}m CPU, {p.ram_mib} MiB RAM)
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-400 text-slate-500 font-mono">
+                        {RESOURCE_PRESETS.find((p) => p.id === sessionResourcePreset)?.description}
+                      </p>
+
+                      {sessionResourcePreset === 'custom' && (
+                        <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-white/5 border border-white/10 animate-fade-in">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-300 mb-1">CPU (milli-cores)</label>
+                            <input
+                              type="number"
+                              min={2000}
+                              max={32000}
+                              step={250}
+                              value={sessionCpuMilli}
+                              onChange={(e) => setSessionCpuMilli(Number(e.target.value))}
+                              className="glass-input w-full text-xs font-mono"
+                              placeholder="e.g. 2000"
+                            />
+                            <span className="text-[10px] text-slate-400 font-mono">{(sessionCpuMilli / 1000).toFixed(1)} CPU Cores</span>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-300 mb-1">RAM (MiB)</label>
+                            <input
+                              type="number"
+                              min={512}
+                              max={65536}
+                              step={128}
+                              value={sessionRamMib}
+                              onChange={(e) => setSessionRamMib(Number(e.target.value))}
+                              className="glass-input w-full text-xs font-mono"
+                              placeholder="e.g. 512"
+                            />
+                            <span className="text-[10px] text-slate-400 font-mono">{(sessionRamMib / 1024).toFixed(2)} GB RAM</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Per-Job Isolation & Proctoring Policy */}
+                      <div className="grid grid-cols-3 gap-2 pt-2">
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Per-Job CPU (m)</label>
+                          <input
+                            type="number"
+                            min={100}
+                            max={sessionCpuMilli}
+                            step={100}
+                            value={sessionPerJobCpuMilli}
+                            onChange={(e) => setSessionPerJobCpuMilli(Number(e.target.value))}
+                            className="glass-input w-full text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Per-Job RAM (MiB)</label>
+                          <input
+                            type="number"
+                            min={64}
+                            max={sessionRamMib}
+                            step={64}
+                            value={sessionPerJobRamMib}
+                            onChange={(e) => setSessionPerJobRamMib(Number(e.target.value))}
+                            className="glass-input w-full text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Max Tab Strikes</label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={20}
+                            value={sessionMaxTabSwitches}
+                            onChange={(e) => setSessionMaxTabSwitches(Number(e.target.value))}
+                            className="glass-input w-full text-xs font-mono"
+                          />
+                        </div>
                       </div>
+                    </>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+                          <Cpu className="w-3.5 h-3.5 text-amber-400" />
+                          Fixed Lab Compute Allocation (Low Priority • Class 2)
+                        </span>
+                        <span className="text-[11px] text-amber-200 font-mono font-bold">
+                          {(FIXED_LAB_CPU_MILLI / 1000).toFixed(1)} Core ({FIXED_LAB_CPU_MILLI}m) • {FIXED_LAB_RAM_MIB} MiB
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 font-mono">
+                        Normal Lab sessions receive a fixed low-priority pool strictly below Exam quotas (Per-Job: {FIXED_LAB_PER_JOB_CPU_MILLI}m CPU / {FIXED_LAB_PER_JOB_RAM_MIB} MiB RAM).
+                      </p>
                     </div>
                   )}
-
-                  {/* Per-Job Isolation & Proctoring Policy */}
-                  <div className="grid grid-cols-3 gap-2 pt-2">
-                    <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">Per-Job CPU (m)</label>
-                      <input
-                        type="number"
-                        min={100}
-                        max={sessionCpuMilli}
-                        step={100}
-                        value={sessionPerJobCpuMilli}
-                        onChange={(e) => setSessionPerJobCpuMilli(Number(e.target.value))}
-                        className="glass-input w-full text-xs font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">Per-Job RAM (MiB)</label>
-                      <input
-                        type="number"
-                        min={64}
-                        max={sessionRamMib}
-                        step={64}
-                        value={sessionPerJobRamMib}
-                        onChange={(e) => setSessionPerJobRamMib(Number(e.target.value))}
-                        className="glass-input w-full text-xs font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">Max Tab Strikes</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={20}
-                        value={sessionMaxTabSwitches}
-                        onChange={(e) => setSessionMaxTabSwitches(Number(e.target.value))}
-                        className="glass-input w-full text-xs font-mono"
-                      />
-                    </div>
-                  </div>
 
                   {/* Problems Selection */}
                   <div className="pt-2 space-y-1.5">
@@ -934,15 +968,17 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                         <option value="selected">Selected Students Only</option>
                       </select>
                     </div>
-                    <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer pt-4">
-                      <input
-                        type="checkbox"
-                        checked={sessionAllowPublicAfterEnd}
-                        onChange={(e) => setSessionAllowPublicAfterEnd(e.target.checked)}
-                        className="rounded border-slate-600"
-                      />
-                      <span>Reveal public cases only after end</span>
-                    </label>
+                    {sessionKind === 'exam' && (
+                      <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer pt-4">
+                        <input
+                          type="checkbox"
+                          checked={sessionAllowPublicAfterEnd}
+                          onChange={(e) => setSessionAllowPublicAfterEnd(e.target.checked)}
+                          className="rounded border-slate-600"
+                        />
+                        <span>Reveal public cases only after end</span>
+                      </label>
+                    )}
                   </div>
 
                   {sessionTargetScope === 'selected' && (
@@ -1016,7 +1052,11 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                         <div className="text-[10px] text-slate-400 font-mono mt-1 flex flex-wrap gap-3">
                           <span>Problems: {s.problem_ids?.length || 0}</span>
                           <span>Participants: {s.participant_count ?? 0}</span>
-                          <span>Max Tab Strikes: {s.max_tab_switches ?? 3}</span>
+                          {s.kind === 'exam' ? (
+                            <span>Max Tab Strikes: {s.max_tab_switches ?? 3}</span>
+                          ) : (
+                            <span>Proctoring: Disabled (Code Arena)</span>
+                          )}
                           <span>Scope: {s.target_scope === 'selected' ? 'Selected Roster' : 'Mapped Students'}</span>
                         </div>
                       </div>
@@ -1827,7 +1867,13 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                 <label className="text-xs text-slate-400 block mb-1">Session Type</label>
                 <select
                   value={editSessionKind}
-                  onChange={(e) => setEditSessionKind(e.target.value as any)}
+                  onChange={(e) => {
+                    const k = e.target.value as 'exam' | 'lab';
+                    setEditSessionKind(k);
+                    if (k === 'exam' && (editSessionCpuMilli < 2000 || editSessionRamMib < 512)) {
+                      handleEditPresetChange('micro512');
+                    }
+                  }}
                   className="glass-input w-full text-xs"
                 >
                   <option value="exam">Examination (Need Class 1)</option>
@@ -1889,99 +1935,117 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                 )}
               </div>
 
-              {/* Resource Allocation Dropdown for Editing */}
+              {/* Resource Allocation (Eval dropdown vs Fixed Low-Priority Lab Pool) */}
               <div className="space-y-2 pt-2 border-t border-white/10">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs text-slate-400 flex items-center gap-1.5">
-                    <Cpu className="w-3.5 h-3.5 text-indigo-400" />
-                    Required Compute Resources
-                  </label>
-                  <span className="text-[10px] text-indigo-400 font-mono">
-                    {(editSessionCpuMilli / 1000).toFixed(1)} Cores • {editSessionRamMib} MiB
-                  </span>
-                </div>
-
-                <select
-                  value={editSessionResourcePreset}
-                  onChange={(e) => handleEditPresetChange(e.target.value)}
-                  className="glass-input w-full text-xs"
-                >
-                  {RESOURCE_PRESETS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.cpu_milli}m CPU, {p.ram_mib} MiB RAM)
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[10px] text-slate-400 font-mono">
-                  {RESOURCE_PRESETS.find((p) => p.id === editSessionResourcePreset)?.description}
-                </p>
-
-                {editSessionResourcePreset === 'custom' && (
-                  <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-white/5 border border-white/10 animate-fade-in">
-                    <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">CPU (milli-cores)</label>
-                      <input
-                        type="number"
-                        min={250}
-                        max={32000}
-                        step={250}
-                        value={editSessionCpuMilli}
-                        onChange={(e) => setEditSessionCpuMilli(Number(e.target.value))}
-                        className="glass-input w-full text-xs font-mono"
-                      />
+                {editSessionKind === 'exam' ? (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs text-slate-400 flex items-center gap-1.5">
+                        <Cpu className="w-3.5 h-3.5 text-indigo-400" />
+                        Required Compute Resources (Eval Pool)
+                      </label>
+                      <span className="text-[10px] text-indigo-400 font-mono">
+                        {(editSessionCpuMilli / 1000).toFixed(1)} Cores • {editSessionRamMib} MiB
+                      </span>
                     </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">RAM (MiB)</label>
-                      <input
-                        type="number"
-                        min={128}
-                        max={65536}
-                        step={128}
-                        value={editSessionRamMib}
-                        onChange={(e) => setEditSessionRamMib(Number(e.target.value))}
-                        className="glass-input w-full text-xs font-mono"
-                      />
+
+                    <select
+                      value={editSessionResourcePreset}
+                      onChange={(e) => handleEditPresetChange(e.target.value)}
+                      className="glass-input w-full text-xs"
+                    >
+                      {RESOURCE_PRESETS.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.cpu_milli}m CPU, {p.ram_mib} MiB RAM)
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-slate-400 font-mono">
+                      {RESOURCE_PRESETS.find((p) => p.id === editSessionResourcePreset)?.description}
+                    </p>
+
+                    {editSessionResourcePreset === 'custom' && (
+                      <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-white/5 border border-white/10 animate-fade-in">
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">CPU (milli-cores)</label>
+                          <input
+                            type="number"
+                            min={2000}
+                            max={32000}
+                            step={250}
+                            value={editSessionCpuMilli}
+                            onChange={(e) => setEditSessionCpuMilli(Number(e.target.value))}
+                            className="glass-input w-full text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">RAM (MiB)</label>
+                          <input
+                            type="number"
+                            min={512}
+                            max={65536}
+                            step={128}
+                            value={editSessionRamMib}
+                            onChange={(e) => setEditSessionRamMib(Number(e.target.value))}
+                            className="glass-input w-full text-xs font-mono"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">Per-Job CPU (m)</label>
+                        <input
+                          type="number"
+                          min={100}
+                          max={editSessionCpuMilli}
+                          step={100}
+                          value={editSessionPerJobCpuMilli}
+                          onChange={(e) => setEditSessionPerJobCpuMilli(Number(e.target.value))}
+                          className="glass-input w-full text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">Per-Job RAM (MiB)</label>
+                        <input
+                          type="number"
+                          min={64}
+                          max={editSessionRamMib}
+                          step={64}
+                          value={editSessionPerJobRamMib}
+                          onChange={(e) => setEditSessionPerJobRamMib(Number(e.target.value))}
+                          className="glass-input w-full text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">Max Strikes</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={editSessionMaxTabSwitches}
+                          onChange={(e) => setEditSessionMaxTabSwitches(Number(e.target.value))}
+                          className="glass-input w-full text-xs font-mono"
+                        />
+                      </div>
                     </div>
+                  </>
+                ) : (
+                  <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-amber-300">
+                        Fixed Lab Pool (Low Priority • Class 2)
+                      </span>
+                      <span className="text-[11px] font-mono text-amber-200 font-bold">
+                        {(FIXED_LAB_CPU_MILLI / 1000).toFixed(1)}c • {FIXED_LAB_RAM_MIB} MiB
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-300 font-mono">
+                      Per-Job: {FIXED_LAB_PER_JOB_CPU_MILLI}m CPU / {FIXED_LAB_PER_JOB_RAM_MIB} MiB RAM
+                    </p>
                   </div>
                 )}
-
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  <div>
-                    <label className="block text-[10px] text-slate-400 mb-1">Per-Job CPU (m)</label>
-                    <input
-                      type="number"
-                      min={100}
-                      max={editSessionCpuMilli}
-                      step={100}
-                      value={editSessionPerJobCpuMilli}
-                      onChange={(e) => setEditSessionPerJobCpuMilli(Number(e.target.value))}
-                      className="glass-input w-full text-xs font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-slate-400 mb-1">Per-Job RAM (MiB)</label>
-                    <input
-                      type="number"
-                      min={64}
-                      max={editSessionRamMib}
-                      step={64}
-                      value={editSessionPerJobRamMib}
-                      onChange={(e) => setEditSessionPerJobRamMib(Number(e.target.value))}
-                      className="glass-input w-full text-xs font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-slate-400 mb-1">Max Strikes</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={editSessionMaxTabSwitches}
-                      onChange={(e) => setEditSessionMaxTabSwitches(Number(e.target.value))}
-                      className="glass-input w-full text-xs font-mono"
-                    />
-                  </div>
-                </div>
 
                 <div>
                   <label className="block text-[10px] text-slate-400 mb-1">
