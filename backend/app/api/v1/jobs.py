@@ -21,9 +21,9 @@ from app.api.deps import get_db, get_current_user
 from app.engines.e4_monitoring.schemas import SessionUser, UserRole, JobState
 from app.engines.e2_scheduling.schemas import WorkloadSubmission
 from app.core.orchestrator import system_orchestrator
-from app.models.jobs import Job
-from app.models.users import JobStateHistory
-from app.models.execution import Attempt, TestResult
+from app.models.jobs import Job, LabSession, LabSessionProblem, LabSessionStudent, StudentEvaluation
+from app.models.users import JobStateHistory, User, FacultyStudent
+from app.models.execution import Attempt, TestCase, TestResult
 from app.models.resources import Allocation, AllocationItem, AllocationAudit
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"])
@@ -106,9 +106,12 @@ class StateHistoryItem(BaseModel):
 
 class TestCaseResultItem(BaseModel):
     case_no: int
+    is_sample: bool = False
     verdict: str
     time_ms: int
     memory_kib: int
+    input_data: Optional[str] = None
+    expected_output: Optional[str] = None
 
 class AttemptDetailItem(BaseModel):
     attempt_no: int
@@ -136,6 +139,8 @@ class JobDetailResponse(BaseModel):
     source_code: Optional[str] = None
     custom_input: Optional[str] = None
     language: Optional[str] = None
+    private_cases_locked: bool = False
+    private_cases_unlock_at: Optional[datetime] = None
 
 @router.post("", response_model=JobSubmitResponse, status_code=status.HTTP_201_CREATED)
 def submit_job(
@@ -145,6 +150,93 @@ def submit_job(
     current_user: SessionUser = Depends(get_current_user)
 ):
     """Submits a workload request into the orchestration pipeline"""
+    eff_cpu_milli = req.cpu_milli
+    eff_ram_mib = req.ram_mib
+
+    is_student = (current_user.role == UserRole.STUDENT or str(current_user.role) == "student")
+    if req.lab_session_id is not None:
+        sess = db.query(LabSession).filter(LabSession.lab_session_id == req.lab_session_id).first()
+        if not sess:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Lab session {req.lab_session_id} not found")
+
+        now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+        opens_naive = sess.opens_at.replace(tzinfo=None) if sess.opens_at.tzinfo else sess.opens_at
+        closes_naive = sess.closes_at.replace(tzinfo=None) if sess.closes_at.tzinfo else sess.closes_at
+
+        if is_student:
+            if not (opens_naive <= now_naive <= closes_naive):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="This evaluation session is not currently active."
+                )
+
+            student_row = db.query(User).filter(User.user_id == current_user.user_id).first()
+            explicit_invited = (
+                db.query(LabSessionStudent)
+                .filter(
+                    LabSessionStudent.lab_session_id == sess.lab_session_id,
+                    LabSessionStudent.student_id == current_user.user_id,
+                )
+                .first()
+            )
+            fac_mapped = (
+                db.query(FacultyStudent)
+                .filter(
+                    FacultyStudent.faculty_id == sess.faculty_id,
+                    FacultyStudent.student_id == current_user.user_id,
+                )
+                .first()
+            )
+            if sess.target_scope == "selected":
+                if not explicit_invited:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="You are not included in this evaluation's selected student roster."
+                    )
+            else:
+                has_fac_map = (
+                    (student_row and student_row.faculty_id == sess.faculty_id)
+                    or (fac_mapped is not None)
+                    or (explicit_invited is not None)
+                )
+                if not has_fac_map:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="This session belongs to a faculty advisor you are not mapped to."
+                    )
+
+            # Proctored evaluation tracking & disqualification lock apply ONLY to 'exam' sessions
+            if sess.kind == "exam":
+                se = (
+                    db.query(StudentEvaluation)
+                    .filter(
+                        StudentEvaluation.lab_session_id == sess.lab_session_id,
+                        StudentEvaluation.student_id == current_user.user_id,
+                    )
+                    .first()
+                )
+                if se and se.status in ("submitted", "auto_submitted", "disqualified"):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Your exam evaluation is finalized/locked ({se.status})."
+                    )
+                if not se:
+                    se = StudentEvaluation(
+                        lab_session_id=sess.lab_session_id,
+                        student_id=current_user.user_id,
+                        status="in_progress",
+                        started_at=now_naive,
+                    )
+                    db.add(se)
+                    db.flush()
+
+            # Enforce strict per-job resource slice configured on this session
+            eff_cpu_milli = min(sess.cpu_milli, getattr(sess, "per_job_cpu_milli", 500) or 500)
+            eff_ram_mib = min(sess.ram_mib, getattr(sess, "per_job_ram_mib", 256) or 256)
+        else:
+            eff_cpu_milli = min(req.cpu_milli, sess.cpu_milli)
+            eff_ram_mib = min(req.ram_mib, sess.ram_mib)
+
     # Extract real client IP (supports direct TCP connection, Vite reverse proxy X-Forwarded-For, or client payload)
     client_ip = req.client_ip
     if not client_ip:
@@ -193,7 +285,7 @@ def submit_job(
             code_file = payload_dir / filename
         else:
             # Fallback ONLY when language is not explicitly provided in the request
-            if req.source_code and ("#include <iostream>" in req.source_code or "using namespace std" in req.source_code or "std::cin" in req.source_code or "std::cout" in req.source_code):
+            if req.source_code and ("#include <bits/stdc++.h>" in req.source_code or "#include <iostream>" in req.source_code or "using namespace std" in req.source_code or "std::cin" in req.source_code or "std::cout" in req.source_code):
                 ext = ".cpp"
                 filename = f"code_{uuid.uuid4().hex[:8]}.cpp"
                 code_file = payload_dir / filename
@@ -247,8 +339,8 @@ def submit_job(
         workload_type=req.workload_type,
         problem_id=req.problem_id,
         lab_session_id=req.lab_session_id,
-        cpu_milli=req.cpu_milli,
-        ram_mib=req.ram_mib,
+        cpu_milli=eff_cpu_milli,
+        ram_mib=eff_ram_mib,
         vram_mib=req.vram_mib,
         time_limit_s=req.time_limit_s,
         payload_path=payload_path
@@ -371,35 +463,58 @@ def get_job_detail(
         for h in histories
     ]
 
+    def _read_text_snippet(path: Optional[str], limit: int = 32768) -> Optional[str]:
+        if not path or not os.path.exists(path):
+            return None
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                return f.read(limit)
+        except Exception:
+            return None
+
+    # Enforce exam private test-case lock strictly for students while exam is open
+    hide_private_results = False
+    unlock_at: Optional[datetime] = None
+    tc_map: Dict[int, TestCase] = {}
+    is_student_caller = (current_user.role == UserRole.STUDENT or str(current_user.role) == "student")
+    if job.problem_id:
+        tcs = db.query(TestCase).filter(TestCase.problem_id == job.problem_id).all()
+        tc_map = {tc.case_no: tc for tc in tcs}
+        if is_student_caller:
+            from app.api.v1.problems import check_private_cases_lock
+            hide_private_results, unlock_at = check_private_cases_lock(
+                db,
+                job.problem_id,
+                user=current_user,
+                session_id=job.lab_session_id,
+            )
+
     # Fetch execution attempts and test case results
     attempts = db.query(Attempt).filter(Attempt.job_id == job_id).order_by(Attempt.attempt_no.asc()).all()
     attempt_items = []
     for att in attempts:
         results = db.query(TestResult).filter(TestResult.attempt_id == att.attempt_id).order_by(TestResult.case_no.asc()).all()
-        result_items = [
-            TestCaseResultItem(
-                case_no=r.case_no,
-                verdict=r.verdict,
-                time_ms=r.time_ms,
-                memory_kib=r.memory_kib
+        result_items = []
+        for r in results:
+            tc_row = tc_map.get(r.case_no)
+            is_sample = bool(tc_row.is_sample) if tc_row else False
+            if hide_private_results and not is_sample:
+                continue
+            in_text = _read_text_snippet(tc_row.input_path, limit=4096) if tc_row else None
+            exp_text = _read_text_snippet(tc_row.expected_path, limit=4096) if tc_row else None
+            result_items.append(
+                TestCaseResultItem(
+                    case_no=r.case_no,
+                    is_sample=is_sample,
+                    verdict=r.verdict,
+                    time_ms=r.time_ms,
+                    memory_kib=r.memory_kib,
+                    input_data=in_text,
+                    expected_output=exp_text,
+                )
             )
-            for r in results
-        ]
-        # Read captured stdout/stderr if available
-        stdout_content = None
-        stderr_content = None
-        if att.stdout_path and os.path.exists(att.stdout_path):
-            try:
-                with open(att.stdout_path, "r", encoding="utf-8", errors="replace") as f:
-                    stdout_content = f.read(32768) # Read up to 32KB
-            except Exception:
-                pass
-        if att.stderr_path and os.path.exists(att.stderr_path):
-            try:
-                with open(att.stderr_path, "r", encoding="utf-8", errors="replace") as f:
-                    stderr_content = f.read(32768)
-            except Exception:
-                pass
+        stdout_content = _read_text_snippet(att.stdout_path, limit=32768)
+        stderr_content = _read_text_snippet(att.stderr_path, limit=32768)
 
         attempt_items.append(
             AttemptDetailItem(
@@ -459,7 +574,9 @@ def get_job_detail(
         attempts=attempt_items,
         source_code=source_code_content,
         custom_input=custom_input_content,
-        language=detected_lang
+        language=detected_lang,
+        private_cases_locked=hide_private_results,
+        private_cases_unlock_at=unlock_at,
     )
 
 @router.post("/{job_id}/cancel")

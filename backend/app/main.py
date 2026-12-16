@@ -29,6 +29,12 @@ async def lifespan(app: FastAPI):
     2. Starts the system orchestrator background loops (admission, heartbeat, health).
     3. Gracefully terminates loops on shutdown.
     """
+    try:
+        import anyio
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 100
+    except Exception:
+        pass
+
     logger.info("Initializing database schema and authoritative seeds...")
     init_db()
 

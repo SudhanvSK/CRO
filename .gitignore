@@ -39,6 +39,8 @@ frontend/build/
 *.sqlite
 *.sqlite3
 *.db
+*.db-shm
+*.db-wal
 storage/logs/*.log
 storage/jobs/*
 !storage/jobs/.gitkeep

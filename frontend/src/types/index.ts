@@ -5,6 +5,8 @@ export interface User {
   role: Role;
   full_name: string;
   email: string;
+  faculty_id?: string | null;
+  mobile_number?: string | null;
 }
 
 export interface AuthSession {
@@ -51,9 +53,12 @@ export interface StateHistoryItem {
 
 export interface TestCaseResult {
   case_no: number;
+  is_sample?: boolean;
   verdict: string;
   time_ms: number;
   memory_kib: number;
+  input_data?: string | null;
+  expected_output?: string | null;
 }
 
 export interface AttemptDetail {
@@ -87,6 +92,8 @@ export interface JobDetail {
   source_code?: string | null;
   custom_input?: string | null;
   language?: string | null;
+  private_cases_locked?: boolean;
+  private_cases_unlock_at?: string | null;
 }
 
 export interface ResourcePool {
@@ -135,19 +142,147 @@ export interface TestCaseView {
 }
 
 export interface ProblemDetail extends ProblemSummary {
+  public_cases_locked?: boolean;
+  public_cases_unlock_at?: string | null;
+  private_cases_locked?: boolean;
+  private_cases_unlock_at?: string | null;
   test_cases: TestCaseView[];
+}
+
+export interface FacultyOption {
+  user_id: string;
+  full_name: string;
+  email: string;
+}
+
+export interface SendOtpResponse {
+  sent: boolean;
+  mobile_number: string;
+  expires_in_seconds: number;
+  delivery_mode: string;
+  preview_otp?: string | null;
+  message: string;
+}
+
+export interface UserRosterItem {
+  user_id: string;
+  role: string;
+  full_name: string;
+  email: string;
+  mobile_number?: string | null;
+  mobile_verified?: boolean;
+  faculty_id?: string | null;
+  faculty_name?: string | null;
+  mapped_faculty_ids?: string[];
+  mapped_faculty_names?: string[];
+  created_at: string;
+  job_count: number;
+}
+
+export interface AssignedProblemBrief {
+  problem_id: number;
+  title: string;
+  time_limit_ms: number;
+  memory_limit_mib: number;
+  problem_order: number;
+  max_score: number;
+}
+
+export interface StudentEvalBrief {
+  eval_id: number;
+  status: 'in_progress' | 'submitted' | 'auto_submitted' | 'disqualified';
+  started_at: string;
+  submitted_at?: string | null;
+  tab_switch_strikes: number;
+  total_score: number;
+  problems_solved: number;
 }
 
 export interface LabSessionItem {
   lab_session_id: number;
   faculty_id: string;
+  faculty_name?: string | null;
   title: string;
   kind: 'exam' | 'lab';
   opens_at: string;
   closes_at: string;
   is_active: boolean;
+  status_label?: 'ACTIVE' | 'UPCOMING' | 'COMPLETED';
   cpu_milli?: number;
   ram_mib?: number;
+  per_job_cpu_milli?: number;
+  per_job_ram_mib?: number;
+  max_tab_switches?: number;
+  target_scope?: 'all_mapped' | 'selected';
+  allow_public_cases_after_end?: boolean;
+  description?: string | null;
+  problem_ids?: number[];
+  assigned_problems?: AssignedProblemBrief[];
+  student_ids?: string[];
+  participant_count?: number;
+  submission_count?: number;
+  server_now?: string;
+  student_eval?: StudentEvalBrief | null;
+}
+
+export interface EvaluationStartProblem {
+  problem_id: number;
+  display_number?: number;
+  title: string;
+  description: string;
+  time_limit_ms: number;
+  memory_limit_mib: number;
+  problem_order: number;
+  max_score: number;
+  public_cases_locked: boolean;
+  public_cases_unlock_at?: string | null;
+  private_cases_locked?: boolean;
+  private_cases_unlock_at?: string | null;
+  test_cases: TestCaseView[];
+  latest_verdict?: string | null;
+  latest_job_id?: number | null;
+}
+
+export interface EvaluationStartResponse {
+  session: LabSessionItem;
+  eval: {
+    eval_id?: number | null;
+    status: string;
+    locked: boolean;
+    suspended_until?: string | null;
+    is_disqualified_active?: boolean;
+    started_at: string;
+    submitted_at?: string | null;
+    tab_switch_strikes: number;
+    max_tab_switches: number;
+    total_score: number;
+    problems_solved: number;
+    strike_logs: Array<{ strike: number; timestamp: string; timestamp_ist: string; reason: string }>;
+  };
+  server_now: string;
+  closes_at: string;
+  remaining_seconds: number;
+  problems: EvaluationStartProblem[];
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  student_id: string;
+  student_name: string;
+  problems_solved: number;
+  total_problems: number;
+  total_score: number;
+  avg_time_ms: number;
+  peak_memory_kib: number;
+  tab_switch_strikes: number;
+  status: string;
+  started_at?: string | null;
+  submitted_at?: string | null;
+  submitted_at_ist: string;
+  problem_submit_ist?: string;
+  cumulative_submit_seconds?: number;
+  cumulative_time_label?: string;
+  total_attempts?: number;
 }
 
 export interface ActiveLabSessionAllocation {
@@ -156,6 +291,11 @@ export interface ActiveLabSessionAllocation {
   kind: string;
   cpu_milli: number;
   ram_mib: number;
+  used_cpu_milli?: number;
+  used_ram_mib?: number;
+  free_cpu_milli?: number;
+  free_ram_mib?: number;
+  queued_jobs?: number;
 }
 
 export interface ResourcesResponseData {

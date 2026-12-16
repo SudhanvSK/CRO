@@ -5,8 +5,8 @@ Authoritative owner: Sudhanv Kulkarni (01FE24BCS114)
 from datetime import datetime, timezone
 from typing import Optional, List
 from sqlalchemy import (
-    Integer, BigInteger, String, CheckConstraint, 
-    ForeignKey, DateTime, Index
+    Integer, BigInteger, String, Text, Boolean, CheckConstraint, 
+    ForeignKey, DateTime, Index, UniqueConstraint
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.base import Base
@@ -55,6 +55,12 @@ class LabSession(Base):
     closes_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     cpu_milli: Mapped[int] = mapped_column(Integer, default=2000, nullable=False)
     ram_mib: Mapped[int] = mapped_column(Integer, default=2048, nullable=False)
+    per_job_cpu_milli: Mapped[int] = mapped_column(Integer, default=500, nullable=False)
+    per_job_ram_mib: Mapped[int] = mapped_column(Integer, default=256, nullable=False)
+    max_tab_switches: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    target_scope: Mapped[str] = mapped_column(String(24), default="all_mapped", nullable=False)
+    allow_public_cases_after_end: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         CheckConstraint("kind IN ('exam', 'lab')", name="chk_lab_session_kind"),
@@ -63,6 +69,96 @@ class LabSession(Base):
     )
 
     jobs: Mapped[List["Job"]] = relationship("Job", back_populates="lab_session")
+    session_problems: Mapped[List["LabSessionProblem"]] = relationship(
+        "LabSessionProblem", back_populates="lab_session", cascade="all, delete-orphan"
+    )
+    session_students: Mapped[List["LabSessionStudent"]] = relationship(
+        "LabSessionStudent", back_populates="lab_session", cascade="all, delete-orphan"
+    )
+    student_evaluations: Mapped[List["StudentEvaluation"]] = relationship(
+        "StudentEvaluation", back_populates="lab_session", cascade="all, delete-orphan"
+    )
+
+
+class LabSessionProblem(Base):
+    """Maps problems assigned to a specific faculty lab/exam evaluation session."""
+    __tablename__ = "lab_session_problems"
+
+    lab_session_id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        ForeignKey("lab_sessions.lab_session_id", ondelete="CASCADE"),
+        primary_key=True
+    )
+    problem_id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        ForeignKey("problems.problem_id", ondelete="CASCADE"),
+        primary_key=True
+    )
+    problem_order: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    max_score: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+
+    lab_session: Mapped["LabSession"] = relationship("LabSession", back_populates="session_problems")
+
+
+class LabSessionStudent(Base):
+    """Optional explicit student whitelist when target_scope='selected'."""
+    __tablename__ = "lab_session_students"
+
+    lab_session_id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        ForeignKey("lab_sessions.lab_session_id", ondelete="CASCADE"),
+        primary_key=True
+    )
+    student_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        primary_key=True
+    )
+
+    lab_session: Mapped["LabSession"] = relationship("LabSession", back_populates="session_students")
+
+
+class StudentEvaluation(Base):
+    """Tracks each student's started evaluation timer, strikes, auto-submit state, and score."""
+    __tablename__ = "student_evaluations"
+
+    eval_id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        primary_key=True,
+        autoincrement=True
+    )
+    lab_session_id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        ForeignKey("lab_sessions.lab_session_id", ondelete="CASCADE"),
+        nullable=False
+    )
+    student_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False
+    )
+    submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="in_progress", nullable=False)
+    tab_switch_strikes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    strike_log_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    total_score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    problems_solved: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('in_progress', 'submitted', 'auto_submitted', 'disqualified')",
+            name="chk_student_eval_status"
+        ),
+        UniqueConstraint("lab_session_id", "student_id", name="uq_student_eval_session"),
+        Index("idx_student_eval_session_score", "lab_session_id", "problems_solved", "total_score"),
+    )
+
+    lab_session: Mapped["LabSession"] = relationship("LabSession", back_populates="student_evaluations")
 
 
 class Job(Base):

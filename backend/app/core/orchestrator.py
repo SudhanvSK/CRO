@@ -88,24 +88,30 @@ class SystemOrchestrator:
         # Trigger E2 scheduler check
         self._admission_event.set()
 
-        # Broadcast capacity telemetry to WebSocket
+        # Broadcast capacity telemetry to WebSocket using real DB resource totals
         try:
+            import os
+            from app.core.hardware import hardware_detector
+            hide_gpus = (
+                os.getenv("CAPACITY_MODE", "real_hardware").lower() == "real_hardware"
+                and len(hardware_detector.get_hardware_info().gpus) == 0
+            )
             with SessionLocalSync() as session:
                 snapshot = self.e3.get_capacity_snapshot(session)
                 data = {
                     "cpu": {
-                        "total": settings.TOTAL_CPU_MILLI,
-                        "reserved": int(settings.TOTAL_CPU_MILLI * settings.HOST_RESERVE_PERCENT / 100),
-                        "allocated": settings.TOTAL_CPU_MILLI - int(settings.TOTAL_CPU_MILLI * settings.HOST_RESERVE_PERCENT / 100) - snapshot.free_cpu_milli,
+                        "total": snapshot.total_cpu_milli,
+                        "reserved": snapshot.reserved_cpu_milli,
+                        "allocated": snapshot.allocated_cpu_milli,
                         "free": snapshot.free_cpu_milli
                     },
                     "ram": {
-                        "total": settings.TOTAL_RAM_MIB,
-                        "reserved": int(settings.TOTAL_RAM_MIB * settings.HOST_RESERVE_PERCENT / 100),
-                        "allocated": settings.TOTAL_RAM_MIB - int(settings.TOTAL_RAM_MIB * settings.HOST_RESERVE_PERCENT / 100) - snapshot.free_ram_mib,
+                        "total": snapshot.total_ram_mib,
+                        "reserved": snapshot.reserved_ram_mib,
+                        "allocated": snapshot.allocated_ram_mib,
                         "free": snapshot.free_ram_mib
                     },
-                    "gpus": [
+                    "gpus": [] if hide_gpus else [
                         {
                             "gpu_index": g.gpu_index,
                             "total": g.total_mib,
@@ -184,26 +190,49 @@ class SystemOrchestrator:
             except Exception as e:
                 logger.error(f"Execution error for Job {job_id}: {e}", exc_info=True)
                 try:
-                    # Fail-safe: transition job to failed and release resources to prevent stuck allocation
-                    from app.engines.e4_monitoring.schemas import JobState
-                    self.e4_state.transition_job_state(
-                        session=session,
-                        job_id=job_id,
-                        to_state=JobState.FAILED,
-                        actor="system:supervisor",
-                        reason=f"Execution error: {str(e)[:120]}"
-                    )
-                    self.e3.release(session, job_id)
+                    session.rollback()
+                except Exception:
+                    pass
+                try:
+                    with SessionLocalSync() as recovery_session:
+                        from app.engines.e4_monitoring.schemas import JobState
+                        self.e4_state.transition_job_state(
+                            session=recovery_session,
+                            job_id=job_id,
+                            to_state=JobState.FAILED,
+                            actor="system:supervisor",
+                            reason=f"Execution error: {str(e)[:120]}"
+                        )
+                        self.e3.release(recovery_session, job_id)
                 except Exception as cleanup_err:
                     logger.error(f"Failed to clean up job {job_id} after execution error: {cleanup_err}")
+            finally:
+                # Guarantee next queued job wakes immediately once worker finishes or cleans up
+                self._admission_event.set()
 
     # ================= Background Service Loops =================
+
+    def _rehydrate_queue_on_startup(self):
+        """Reconciles any admitted-without-allocation jobs and rehydrates queued jobs into E2."""
+        try:
+            with SessionLocalSync() as session:
+                stuck_admitted = session.query(Job).filter(Job.state == "admitted").all()
+                for sj in stuck_admitted:
+                    sj.state = "queued"
+                if stuck_admitted:
+                    session.commit()
+                added = self.e2.sync_queued_jobs_from_db(session)
+                if added > 0:
+                    logger.info(f"Rehydrated {added} queued jobs from database on startup.")
+        except Exception as e:
+            logger.error(f"Queue rehydration error: {e}", exc_info=True)
 
     def start(self):
         """Starts background loops: admission cycle, heartbeat sweep, health check"""
         if self._running:
             return
         self._running = True
+        self._rehydrate_queue_on_startup()
 
         # Loop 1: Admission Cycle (ticks every 500ms or when capacity changes)
         t_admission = threading.Thread(target=self._admission_loop, daemon=True, name="AdmissionCycleLoop")
@@ -230,14 +259,27 @@ class SystemOrchestrator:
 
     def _admission_loop(self):
         logger.info("Admission cycle loop started (500ms cycle).")
+        tick_count = 0
         while self._running:
             try:
                 self._admission_event.wait(timeout=0.5)
                 self._admission_event.clear()
+                tick_count += 1
 
-                with SessionLocalSync() as session:
-                    # Run admission cycle while jobs can be admitted
-                    while self._running:
+                # Periodically ensure DB queued jobs and in-memory QueueManager stay strictly synchronized
+                if tick_count % 4 == 0:
+                    try:
+                        with SessionLocalSync() as sync_session:
+                            self.e2.sync_queued_jobs_from_db(sync_session)
+                    except Exception as sync_err:
+                        logger.warning(f"Periodic queue sync warning: {sync_err}")
+
+                # Open a fresh SQLite/Postgres transaction per admission attempt (prevents stale snapshots)
+                max_batch = 64
+                for _ in range(max_batch):
+                    if not self._running:
+                        break
+                    with SessionLocalSync() as session:
                         admitted_job_id = self.e2.run_admission_cycle(session)
                         if not admitted_job_id:
                             break

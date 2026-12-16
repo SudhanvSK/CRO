@@ -6,7 +6,11 @@ import {
   ProblemSummary,
   ProblemDetail,
   LabSessionItem,
-  ResourcesResponseData
+  ResourcesResponseData,
+  FacultyOption,
+  UserRosterItem,
+  EvaluationStartResponse,
+  LeaderboardEntry
 } from '../types';
 
 const API_BASE = '/api';
@@ -60,13 +64,16 @@ class ApiService {
     return res.json() as Promise<T>;
   }
 
-  // --- Auth ---
-  async login(userId: string, password: string):Promise<{ token: string; user: User; expires_at: string }> {
+  // --- Auth & Student Signup ---
+  async login(userId: string, password: string): Promise<{ token: string; user: User; expires_at: string }> {
     const res = await this.request<{
       token: string;
       user_id: string;
       role: 'student' | 'faculty' | 'admin';
       full_name: string;
+      email?: string | null;
+      faculty_id?: string | null;
+      mobile_number?: string | null;
       expires_at: string;
     }>('/auth/login', {
       method: 'POST',
@@ -77,11 +84,60 @@ class ApiService {
       user_id: res.user_id,
       role: res.role,
       full_name: res.full_name,
-      email: `${res.user_id}@kletech.ac.in`,
+      email: res.email || `${res.user_id}@kletech.ac.in`,
+      faculty_id: res.faculty_id ?? null,
+      mobile_number: res.mobile_number ?? null,
     };
 
     this.setToken(res.token);
     return { token: res.token, user, expires_at: res.expires_at };
+  }
+
+  async getFacultyList(): Promise<FacultyOption[]> {
+    return this.request<FacultyOption[]>('/auth/faculty-list');
+  }
+
+  async signup(data: {
+    user_id: string;
+    full_name: string;
+    email: string;
+    password: string;
+  }): Promise<{ token: string; user: User; expires_at: string }> {
+    const res = await this.request<{
+      token: string;
+      user_id: string;
+      role: 'student' | 'faculty' | 'admin';
+      full_name: string;
+      email?: string | null;
+      faculty_id?: string | null;
+      mobile_number?: string | null;
+      expires_at: string;
+    }>('/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+
+    const user: User = {
+      user_id: res.user_id,
+      role: res.role,
+      full_name: res.full_name,
+      email: res.email || data.email,
+      faculty_id: res.faculty_id ?? null,
+      mobile_number: res.mobile_number ?? null,
+    };
+    this.setToken(res.token);
+    return { token: res.token, user, expires_at: res.expires_at };
+  }
+
+  async updateProfile(data: {
+    full_name?: string;
+    email?: string;
+    new_password?: string;
+  }): Promise<User> {
+    return this.request<User>('/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
   }
 
   async getMe(): Promise<User> {
@@ -180,8 +236,9 @@ class ApiService {
     return this.request<ProblemSummary[]>('/problems');
   }
 
-  async getProblem(problemId: number): Promise<ProblemDetail> {
-    return this.request<ProblemDetail>(`/problems/${problemId}`);
+  async getProblem(problemId: number, sessionId?: number): Promise<ProblemDetail> {
+    const qs = sessionId ? `?session_id=${sessionId}` : '';
+    return this.request<ProblemDetail>(`/problems/${problemId}${qs}`);
   }
 
   async createProblem(data: {
@@ -259,16 +316,12 @@ class ApiService {
   }
 
   // --- Users & Roster ---
-  async listUsers(role?: string): Promise<Array<{
-    user_id: string;
-    role: string;
-    full_name: string;
-    email: string;
-    created_at: string;
-    job_count: number;
-  }>> {
-    const qs = role ? `?role=${role}` : '';
-    return this.request(`/users${qs}`);
+  async listUsers(role?: string, mappedOnly = false): Promise<UserRosterItem[]> {
+    const query = new URLSearchParams();
+    if (role) query.append('role', role);
+    if (mappedOnly) query.append('mapped_only', 'true');
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return this.request<UserRosterItem[]>(`/users${qs}`);
   }
 
   async createUser(data: {
@@ -277,15 +330,10 @@ class ApiService {
     full_name: string;
     email: string;
     password: string;
-  }): Promise<{
-    user_id: string;
-    role: string;
-    full_name: string;
-    email: string;
-    created_at: string;
-    job_count: number;
-  }> {
-    return this.request('/users', {
+    faculty_id?: string;
+    mobile_number?: string;
+  }): Promise<UserRosterItem> {
+    return this.request<UserRosterItem>('/users', {
       method: 'POST',
       body: JSON.stringify(data),
     });
@@ -298,18 +346,28 @@ class ApiService {
   }
 
   async updateUser(userId: string, data: {
+    new_user_id?: string;
     full_name?: string;
     email?: string;
     password?: string;
     role?: string;
-  }): Promise<any> {
-    return this.request(`/users/${userId}`, {
+    faculty_id?: string;
+    mobile_number?: string;
+  }): Promise<UserRosterItem> {
+    return this.request<UserRosterItem>(`/users/${userId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     });
   }
 
-  // --- Lab Sessions ---
+  async assignStudentFaculty(userId: string, assigned: boolean, facultyId?: string | null): Promise<UserRosterItem> {
+    return this.request<UserRosterItem>(`/users/${userId}/assign-faculty`, {
+      method: 'PUT',
+      body: JSON.stringify({ assigned, faculty_id: facultyId ?? null }),
+    });
+  }
+
+  // --- Lab Sessions & Evaluations ---
   async listLabSessions(): Promise<LabSessionItem[]> {
     return this.request<LabSessionItem[]>('/lab-sessions');
   }
@@ -321,6 +379,14 @@ class ApiService {
     closes_at: string;
     cpu_milli?: number;
     ram_mib?: number;
+    per_job_cpu_milli?: number;
+    per_job_ram_mib?: number;
+    max_tab_switches?: number;
+    target_scope?: 'all_mapped' | 'selected';
+    allow_public_cases_after_end?: boolean;
+    description?: string;
+    problem_ids?: number[];
+    student_ids?: string[];
   }): Promise<LabSessionItem> {
     return this.request('/lab-sessions', {
       method: 'POST',
@@ -335,6 +401,14 @@ class ApiService {
     closes_at?: string;
     cpu_milli?: number;
     ram_mib?: number;
+    per_job_cpu_milli?: number;
+    per_job_ram_mib?: number;
+    max_tab_switches?: number;
+    target_scope?: 'all_mapped' | 'selected';
+    allow_public_cases_after_end?: boolean;
+    description?: string;
+    problem_ids?: number[];
+    student_ids?: string[];
   }): Promise<LabSessionItem> {
     return this.request(`/lab-sessions/${sessionId}`, {
       method: 'PUT',
@@ -346,6 +420,152 @@ class ApiService {
     return this.request(`/lab-sessions/${sessionId}`, {
       method: 'DELETE',
     });
+  }
+
+  async startEvaluation(sessionId: number): Promise<EvaluationStartResponse> {
+    return this.request<EvaluationStartResponse>(`/lab-sessions/${sessionId}/start`, {
+      method: 'POST',
+    });
+  }
+
+  async runPublicSamples(sessionId: number, data: {
+    problem_id: number;
+    source_code: string;
+    language: string;
+  }): Promise<{
+    compile_ok: boolean;
+    compile_log: string;
+    results: Array<{
+      case_no: number;
+      input: string;
+      expected_output: string;
+      actual_output: string;
+      stderr: string;
+      verdict: string;
+      passed: boolean;
+      time_ms: number;
+    }>;
+  }> {
+    return this.request(`/lab-sessions/${sessionId}/run-sample`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async runCustomInput(sessionId: number, data: {
+    problem_id?: number;
+    source_code: string;
+    language: string;
+    custom_input: string;
+  }): Promise<{
+    compile_ok: boolean;
+    compile_log: string;
+    stdout: string;
+    stderr: string;
+    time_ms: number;
+    end_reason: string;
+  }> {
+    return this.request(`/lab-sessions/${sessionId}/run-custom`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async recordTabStrike(sessionId: number, reason?: string): Promise<{
+    tab_switch_strikes: number;
+    max_tab_switches: number;
+    locked: boolean;
+    status: string;
+    message: string;
+    strike_logs?: Array<{ strike: number; timestamp: string; timestamp_ist: string; reason: string }>;
+  }> {
+    return this.request(`/lab-sessions/${sessionId}/tab-strike`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason || 'Browser tab switched or window lost focus' }),
+    });
+  }
+
+  async finishEvaluation(sessionId: number, autoSubmitted = false): Promise<{
+    eval_id: number;
+    lab_session_id: number;
+    status: string;
+    submitted_at: string;
+    problems_solved: number;
+    total_problems: number;
+    total_score: number;
+    avg_time_ms: number;
+    tab_switch_strikes: number;
+  }> {
+    return this.request(`/lab-sessions/${sessionId}/finish`, {
+      method: 'POST',
+      body: JSON.stringify({ auto_submitted: autoSubmitted }),
+    });
+  }
+
+  async getSessionLeaderboard(sessionId: number): Promise<{
+    session: LabSessionItem;
+    total_participants: number;
+    total_problems: number;
+    leaderboard: LeaderboardEntry[];
+    server_now: string;
+  }> {
+    return this.request(`/lab-sessions/${sessionId}/leaderboard`);
+  }
+
+  async getSessionHistory(sessionId: number): Promise<any> {
+    return this.request(`/lab-sessions/${sessionId}/history`);
+  }
+
+  async getFacultyReport(sessionId: number): Promise<any> {
+    return this.request(`/lab-sessions/${sessionId}/report/faculty`);
+  }
+
+  async getStudentReport(sessionId: number, studentId?: string): Promise<any> {
+    const qs = studentId ? `?student_id=${encodeURIComponent(studentId)}` : '';
+    return this.request(`/lab-sessions/${sessionId}/report/student${qs}`);
+  }
+
+  private async downloadAuthorizedFile(endpoint: string, fallbackName: string): Promise<void> {
+    const headers: Record<string, string> = {};
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+    const res = await fetch(`${API_BASE}${endpoint}`, { headers });
+    if (!res.ok) {
+      let msg = `Download failed (HTTP ${res.status})`;
+      try {
+        const err = await res.json();
+        msg = err.detail || msg;
+      } catch {
+        // ignore parse failure
+      }
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fallbackName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  }
+
+  async downloadFacultyReportPdf(sessionId: number): Promise<void> {
+    await this.downloadAuthorizedFile(
+      `/lab-sessions/${sessionId}/report/faculty/pdf`,
+      `faculty_report_session_${sessionId}.pdf`
+    );
+  }
+
+  async downloadStudentReportPdf(sessionId: number, studentId?: string): Promise<void> {
+    const qs = studentId ? `?student_id=${encodeURIComponent(studentId)}` : '';
+    const suffix = studentId ? studentId : 'me';
+    await this.downloadAuthorizedFile(
+      `/lab-sessions/${sessionId}/report/student/pdf${qs}`,
+      `student_report_${suffix}_session_${sessionId}.pdf`
+    );
   }
   // --- System & Hardware Info ---
   async getSystemInfo(): Promise<any> {

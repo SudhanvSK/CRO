@@ -29,6 +29,7 @@ class QueueEntry(BaseModel):
     ram_mib: int
     vram_mib: int
     time_limit_s: int
+    lab_session_id: Optional[int] = None
     is_cancelled: bool = False
 
     class Config:

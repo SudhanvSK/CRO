@@ -99,6 +99,20 @@ class WorkloadValidator:
                     elif lab_session.kind == "lab":
                         need_class = 2 # Scheduled Lab: Priority 2
 
+                # Enforce strict session resource ceiling so un-admittable jobs are caught at submit time
+                sess_cpu = getattr(lab_session, "cpu_milli", None)
+                sess_ram = getattr(lab_session, "ram_mib", None)
+                if sess_cpu and submission.cpu_milli > sess_cpu:
+                    raise ValidationError(
+                        "cpu_milli",
+                        f"Requested CPU ({submission.cpu_milli}m) exceeds lab session limit ({sess_cpu}m)"
+                    )
+                if sess_ram and submission.ram_mib > sess_ram:
+                    raise ValidationError(
+                        "ram_mib",
+                        f"Requested RAM ({submission.ram_mib} MiB) exceeds lab session memory limit ({sess_ram} MiB)"
+                    )
+
         return wt, need_class
 
 validator = WorkloadValidator()

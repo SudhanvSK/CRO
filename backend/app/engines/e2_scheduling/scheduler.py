@@ -101,7 +101,8 @@ class WorkloadSchedulingService:
             cpu_milli=submission.cpu_milli,
             ram_mib=submission.ram_mib,
             vram_mib=submission.vram_mib,
-            time_limit_s=submission.time_limit_s
+            time_limit_s=submission.time_limit_s,
+            lab_session_id=submission.lab_session_id,
         )
         self.queue.insert(entry)
 
@@ -128,37 +129,135 @@ class WorkloadSchedulingService:
         if not job:
             return False
 
+        sub_at = job.submitted_at
+        if sub_at.tzinfo is None:
+            sub_at = sub_at.replace(tzinfo=timezone.utc)
+
         entry = QueueEntry(
             job_id=job.job_id,
             user_id=job.user_id,
             need_class=job.need_class,
-            submitted_at=job.submitted_at, # Strictly preserve original arrival time
+            submitted_at=sub_at, # Strictly preserve original arrival time
             cpu_milli=job.cpu_milli,
             ram_mib=job.ram_mib,
             vram_mib=job.vram_mib,
-            time_limit_s=job.time_limit_s
+            time_limit_s=job.time_limit_s,
+            lab_session_id=job.lab_session_id,
         )
         self.queue.insert(entry)
         logger.info(f"Job {job.job_id} requeued into queue manager (retry {job.retry_count}/2)")
         return True
 
-    def check_candidate_fits(self, candidate: QueueEntry, snapshot: CapacitySnapshot) -> bool:
-        """Checks if candidate fits available snapshot capacity"""
-        if candidate.cpu_milli > snapshot.free_cpu_milli:
-            return False
-        if candidate.ram_mib > snapshot.free_ram_mib:
-            return False
+    def sync_queued_jobs_from_db(self, session: Session) -> int:
+        """
+        Ensures any Job rows with state='queued' in DB are present in memory QueueManager,
+        and prunes any in-memory queue entries whose DB job is no longer 'queued'.
+        Fixes queue desync on server reload or DB contention.
+        """
+        db_queued = session.query(Job).filter(Job.state == JobState.QUEUED.value).order_by(Job.submitted_at.asc(), Job.job_id.asc()).all()
+        db_ids = {j.job_id for j in db_queued}
+        added = 0
+
+        for entry in self.queue.get_heap_candidates():
+            if entry.job_id not in db_ids:
+                self.queue.remove(entry.job_id)
+
+        for j in db_queued:
+            if not self.queue.get(j.job_id):
+                sub_at = j.submitted_at.replace(tzinfo=timezone.utc) if j.submitted_at.tzinfo is None else j.submitted_at
+                self.queue.insert(
+                    QueueEntry(
+                        job_id=j.job_id,
+                        user_id=j.user_id,
+                        need_class=j.need_class,
+                        submitted_at=sub_at,
+                        cpu_milli=j.cpu_milli,
+                        ram_mib=j.ram_mib,
+                        vram_mib=j.vram_mib,
+                        time_limit_s=j.time_limit_s,
+                        lab_session_id=j.lab_session_id,
+                    )
+                )
+                added += 1
+        return added
+
+    def check_candidate_fits(
+        self,
+        candidate: QueueEntry,
+        snapshot: CapacitySnapshot,
+        session: Optional[Session] = None,
+        active_reserves: Optional[Dict[int, Dict[str, int]]] = None,
+        session_models_cache: Optional[Dict[int, object]] = None,
+    ) -> bool:
+        """Checks if candidate fits available snapshot capacity AND strict lab session pool if assigned."""
         if candidate.vram_mib > 0:
             fits_gpu = any(gpu.free_mib >= candidate.vram_mib for gpu in snapshot.gpus)
             if not fits_gpu:
                 return False
+
+        if candidate.lab_session_id is not None and session is not None:
+            from app.models.jobs import LabSession
+            sess_cache = session_models_cache if session_models_cache is not None else {}
+            lab_sess = sess_cache.get(candidate.lab_session_id)
+            if lab_sess is None and candidate.lab_session_id not in sess_cache:
+                lab_sess = session.query(LabSession).filter(
+                    LabSession.lab_session_id == candidate.lab_session_id
+                ).first()
+                sess_cache[candidate.lab_session_id] = lab_sess
+
+            if lab_sess:
+                used_cpu, used_ram = e3_service.get_session_usage(session, lab_sess.lab_session_id)
+                sess_free_cpu = max(0, int(lab_sess.cpu_milli or 0) - used_cpu)
+                sess_free_ram = max(0, int(lab_sess.ram_mib or 0) - used_ram)
+                if candidate.cpu_milli > sess_free_cpu or candidate.ram_mib > sess_free_ram:
+                    return False
+                # Physical host ceiling check
+                return (
+                    candidate.cpu_milli <= snapshot.free_cpu_milli
+                    and candidate.ram_mib <= snapshot.free_ram_mib
+                )
+
+        # Non-session job: protect unconsumed active session slices
+        eff_free_cpu = snapshot.free_cpu_milli
+        eff_free_ram = snapshot.free_ram_mib
+        if active_reserves:
+            unconsumed_cpu = sum(v["unconsumed_cpu"] for v in active_reserves.values())
+            unconsumed_ram = sum(v["unconsumed_ram"] for v in active_reserves.values())
+            eff_free_cpu = max(0, eff_free_cpu - unconsumed_cpu)
+            eff_free_ram = max(0, eff_free_ram - unconsumed_ram)
+
+        if candidate.cpu_milli > eff_free_cpu:
+            return False
+        if candidate.ram_mib > eff_free_ram:
+            return False
+        return True
+
+    def _can_ever_fit(
+        self,
+        candidate: QueueEntry,
+        snapshot: CapacitySnapshot,
+        session: Session,
+    ) -> bool:
+        """Returns True if candidate is within total allocatable host & session capacity."""
+        max_host_cpu = max(0, snapshot.total_cpu_milli - snapshot.reserved_cpu_milli)
+        max_host_ram = max(0, snapshot.total_ram_mib - snapshot.reserved_ram_mib)
+        if candidate.cpu_milli > max_host_cpu or candidate.ram_mib > max_host_ram:
+            return False
+        if candidate.lab_session_id is not None:
+            from app.models.jobs import LabSession
+            lab_sess = session.query(LabSession).filter(
+                LabSession.lab_session_id == candidate.lab_session_id
+            ).first()
+            if lab_sess:
+                if candidate.cpu_milli > (lab_sess.cpu_milli or 0) or candidate.ram_mib > (lab_sess.ram_mib or 0):
+                    return False
         return True
 
     def run_admission_cycle(self, session: Session) -> Optional[int]:
         """
         Executes one admission cycle (ticks every 0.5s or on capacity changed):
         1. Checks host health; aborts if paused.
-        2. Queries E3 for non-locking capacity snapshot.
+        2. Queries E3 for non-locking capacity snapshot & active session budgets.
         3. Selects candidate by active policy (FCFS or Priority by Need with 60s starvation guard).
         4. Submits candidate to E3 allocation transaction.
         5. If COMMITTED: removes from queue and dispatches.
@@ -172,8 +271,10 @@ class WorkloadSchedulingService:
         if self.queue.is_empty():
             return None
 
-        # Step 2: Read advisory capacity snapshot from E3
+        # Step 2: Read advisory capacity snapshot & active session budgets from E3
         snapshot = e3_service.get_capacity_snapshot(session)
+        active_reserves = e3_service.get_active_session_reserves(session)
+        session_models_cache: Dict[int, object] = {}
 
         # Step 3: Select Candidate based on Policy
         candidate: Optional[QueueEntry] = None
@@ -182,43 +283,55 @@ class WorkloadSchedulingService:
         if self.policy == SchedulingPolicy.FCFS:
             # FCFS: Check the head of the FIFO list
             head = self.queue.head_fifo()
-            if head and self.check_candidate_fits(head, snapshot):
+            if head and self.check_candidate_fits(head, snapshot, session, active_reserves, session_models_cache):
                 candidate = head
             else:
-                # Strict head-of-line blocking: head does not fit, no job admitted
                 return None
 
         elif self.policy == SchedulingPolicy.PRIORITY_BY_NEED:
             # Check 60-Second Anti-Starvation Guard (BR-10)
             oldest = self.queue.head_fifo()
+            starving_same_domain = False
+            oldest_domain = oldest.lab_session_id if oldest else None
             if oldest:
-                wait_duration = (now - oldest.submitted_at).total_seconds()
+                oldest_sub = (
+                    oldest.submitted_at.replace(tzinfo=timezone.utc)
+                    if oldest.submitted_at.tzinfo is None
+                    else oldest.submitted_at
+                )
+                wait_duration = (now - oldest_sub).total_seconds()
                 if wait_duration >= settings.STARVATION_THRESHOLD_SECONDS:
                     logger.warning(
                         f"Starvation guard triggered! Oldest job {oldest.job_id} has waited {wait_duration:.1f}s. "
-                        f"Designated as sole candidate for this cycle."
+                        f"Prioritizing within domain={oldest_domain}."
                     )
-                    if self.check_candidate_fits(oldest, snapshot):
+                    if self.check_candidate_fits(oldest, snapshot, session, active_reserves, session_models_cache):
                         candidate = oldest
-                    else:
-                        # Starving job does not fit: admit no alternative job this cycle
-                        return None
+                    elif self._can_ever_fit(oldest, snapshot, session):
+                        # Only hold jobs in the SAME pool domain; never starve an independent LabSession pool
+                        starving_same_domain = True
 
             if not candidate:
-                # Normal Priority-by-Need: find first candidate in heap order that fits
                 candidates = self.queue.get_heap_candidates()
                 for c in candidates:
-                    if self.check_candidate_fits(c, snapshot):
+                    if starving_same_domain and c.lab_session_id == oldest_domain:
+                        continue
+                    if self.check_candidate_fits(c, snapshot, session, active_reserves, session_models_cache):
                         candidate = c
                         break
 
         if not candidate:
             return None
 
+        # Verify job in DB is still queued before transitioning (avoids duplicate dispatch race)
+        db_job = session.query(Job).filter(Job.job_id == candidate.job_id).first()
+        if not db_job or db_job.state != JobState.QUEUED.value:
+            self.queue.remove(candidate.job_id)
+            return None
+
         # Step 4: Submit candidate to E3 for atomic allocation
         logger.info(f"Submitting job {candidate.job_id} to E3 for resource allocation")
 
-        # Move state: queued -> admitted
         state_service.transition_job_state(
             session=session,
             job_id=candidate.job_id,
@@ -235,14 +348,12 @@ class WorkloadSchedulingService:
         alloc_result = e3_service.allocate(session, candidate.job_id, vector)
 
         if alloc_result.outcome == AllocationOutcome.COMMITTED:
-            # Remove candidate from queue structures
             self.queue.remove(candidate.job_id)
             logger.info(
                 f"Job {candidate.job_id} allocated successfully (allocation_id={alloc_result.allocation_id}, "
                 f"gpu={alloc_result.gpu_index})"
             )
 
-            # Trigger E1 dispatch handlers
             dispatch_info = {
                 "allocation_id": alloc_result.allocation_id,
                 "gpu_index": alloc_result.gpu_index,
@@ -259,7 +370,6 @@ class WorkloadSchedulingService:
             return candidate.job_id
 
         else:
-            # E3 refused allocation (snapshot was stale / concurrency conflict)
             logger.warning(
                 f"Allocation refused for job {candidate.job_id}: {alloc_result.reason}. "
                 f"Returning job to queued state in same position."

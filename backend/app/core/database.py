@@ -11,8 +11,15 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from app.core.config import settings
 from app.models.base import Base
 from app.models.resources import Resource
-from app.models.jobs import WorkloadType, LabSession, Job
-from app.models.users import User, JobStateHistory
+from app.models.jobs import (
+    WorkloadType,
+    LabSession,
+    LabSessionProblem,
+    LabSessionStudent,
+    StudentEvaluation,
+    Job,
+)
+from app.models.users import User, JobStateHistory, WorkerLiveness, OtpVerification, FacultyStudent
 from app.models.execution import Problem, TestCase, Attempt, TestResult
 
 # Determine connection URL based on test/dev environment
@@ -24,10 +31,16 @@ else:
     async_url = settings.DATABASE_URL
 
 # Synchronous engine (used by E3 locking logic and synchronous operations)
+_pool_kwargs = (
+    {"pool_size": 60, "max_overflow": 60, "pool_timeout": 60, "pool_pre_ping": True}
+    if ":memory:" not in sync_url
+    else {}
+)
 sync_engine = create_engine(
     sync_url,
     echo=False,
-    connect_args={"check_same_thread": False, "timeout": 30} if "sqlite" in sync_url else {}
+    connect_args={"check_same_thread": False, "timeout": 30} if "sqlite" in sync_url else {},
+    **_pool_kwargs,
 )
 
 if "sqlite" in sync_url:
@@ -91,32 +104,56 @@ def init_db(engine=sync_engine):
                     conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN cpu_milli INTEGER DEFAULT 2000"))
                 if "ram_mib" not in cols_ls:
                     conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN ram_mib INTEGER DEFAULT 2048"))
+                if "per_job_cpu_milli" not in cols_ls:
+                    conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN per_job_cpu_milli INTEGER DEFAULT 500"))
+                if "per_job_ram_mib" not in cols_ls:
+                    conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN per_job_ram_mib INTEGER DEFAULT 256"))
+                if "max_tab_switches" not in cols_ls:
+                    conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN max_tab_switches INTEGER DEFAULT 3"))
+                if "target_scope" not in cols_ls:
+                    conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN target_scope VARCHAR(24) DEFAULT 'all_mapped'"))
+                if "allow_public_cases_after_end" not in cols_ls:
+                    conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN allow_public_cases_after_end BOOLEAN DEFAULT 1"))
+                if "description" not in cols_ls:
+                    conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN description TEXT"))
+
+                res_u = conn.execute(text("PRAGMA table_info(users)"))
+                cols_u = [row[1] for row in res_u.fetchall()]
+                if "mobile_number" not in cols_u:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN mobile_number VARCHAR(20)"))
+                if "mobile_verified" not in cols_u:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN mobile_verified BOOLEAN DEFAULT 0"))
+                if "faculty_id" not in cols_u:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN faculty_id VARCHAR(64)"))
+                if "avatar_id" not in cols_u:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN avatar_id VARCHAR(64) DEFAULT 'avatar-1'"))
     except Exception:
         pass
     with Session(engine) as session:
-        # 1. Initialize Authoritative Capacity (E3)
-        res_count = session.query(Resource).count()
+        # 1. Initialize / Sync Authoritative Capacity (E3)
+        res_rows = session.query(Resource).all()
+        res_count = len(res_rows)
         mode = os.getenv("CAPACITY_MODE", "real_hardware").lower()
 
+        if mode == "real_hardware":
+            from app.core.hardware import hardware_detector
+            hw = hardware_detector.get_hardware_info()
+            cpu_total = hw.total_cpu_milli
+            ram_total = hw.total_ram_mib
+            gpus = hw.gpus
+        else:
+            cpu_total = settings.TOTAL_CPU_MILLI
+            ram_total = settings.TOTAL_RAM_MIB
+            from app.core.hardware import GPUDeviceInfo
+            gpus = [
+                GPUDeviceInfo(index=i, model=f"NVIDIA GPU {i} (Emulated)", total_vram_mib=settings.GPU_VRAM_MIB, free_vram_mib=settings.GPU_VRAM_MIB)
+                for i in range(settings.GPU_COUNT)
+            ]
+
+        cpu_reserved = math.ceil(cpu_total * (settings.HOST_RESERVE_PERCENT / 100))
+        ram_reserved = math.ceil(ram_total * (settings.HOST_RESERVE_PERCENT / 100))
+
         if res_count == 0:
-            if mode == "real_hardware":
-                from app.core.hardware import hardware_detector
-                hw = hardware_detector.get_hardware_info()
-                cpu_total = hw.total_cpu_milli
-                ram_total = hw.total_ram_mib
-                gpus = hw.gpus
-            else:
-                cpu_total = settings.TOTAL_CPU_MILLI
-                ram_total = settings.TOTAL_RAM_MIB
-                from app.core.hardware import GPUDeviceInfo
-                gpus = [
-                    GPUDeviceInfo(index=i, model=f"NVIDIA GPU {i} (Emulated)", total_vram_mib=settings.GPU_VRAM_MIB, free_vram_mib=settings.GPU_VRAM_MIB)
-                    for i in range(settings.GPU_COUNT)
-                ]
-
-            cpu_reserved = math.ceil(cpu_total * (settings.HOST_RESERVE_PERCENT / 100))
-            ram_reserved = math.ceil(ram_total * (settings.HOST_RESERVE_PERCENT / 100))
-
             resources_to_seed = [
                 Resource(
                     resource_id=1, 
@@ -148,6 +185,38 @@ def init_db(engine=sync_engine):
                     )
                 )
             session.add_all(resources_to_seed)
+        elif ":memory:" not in str(engine.url):
+            # Keep live host resources synchronized with actual hardware in real_hardware mode
+            # (or benchmark emulation totals) and remove phantom GPU rows when host has 0 GPUs.
+            for r in res_rows:
+                if r.kind == "cpu":
+                    r.total = cpu_total
+                    r.reserved = cpu_reserved
+                elif r.kind == "ram":
+                    r.total = ram_total
+                    r.reserved = ram_reserved
+            if not gpus:
+                vram_ids = [r.resource_id for r in res_rows if r.kind == "vram"]
+                if vram_ids:
+                    from app.models.resources import AllocationItem
+                    session.query(AllocationItem).filter(AllocationItem.resource_id.in_(vram_ids)).delete(synchronize_session=False)
+                    session.query(Resource).filter(Resource.resource_id.in_(vram_ids)).delete(synchronize_session=False)
+            else:
+                existing_gpu_indices = {r.gpu_index for r in res_rows if r.kind == "vram"}
+                for g in gpus:
+                    gpu_res = math.ceil(g.total_vram_mib * (settings.HOST_RESERVE_PERCENT / 100))
+                    if g.index not in existing_gpu_indices:
+                        session.add(
+                            Resource(
+                                resource_id=3 + g.index,
+                                kind="vram",
+                                gpu_index=g.index,
+                                total=g.total_vram_mib,
+                                reserved=gpu_res,
+                                allocated=0,
+                            )
+                        )
+            session.commit()
 
         # 2. Initialize Workload Types (E2)
         wt_count = session.query(WorkloadType).count()
@@ -241,8 +310,26 @@ def init_db(engine=sync_engine):
             ),
         ]
         for du in default_users:
-            if not session.query(User).filter(User.user_id == du.user_id).first():
+            existing_du = session.query(User).filter(User.user_id == du.user_id).first()
+            if not existing_du:
+                if du.role == "student":
+                    du.faculty_id = "faculty1"
                 session.add(du)
+            elif existing_du.role == "student" and not existing_du.faculty_id:
+                existing_du.faculty_id = "faculty1"
+        session.commit()
+
+        # Sync existing student.faculty_id assignments into many-to-many faculty_students join table
+        mapped_students = session.query(User).filter(User.role == "student", User.faculty_id.isnot(None)).all()
+        for stu in mapped_students:
+            if not stu.faculty_id:
+                continue
+            exists_link = session.query(FacultyStudent).filter(
+                FacultyStudent.faculty_id == stu.faculty_id,
+                FacultyStudent.student_id == stu.user_id,
+            ).first()
+            if not exists_link:
+                session.add(FacultyStudent(faculty_id=stu.faculty_id, student_id=stu.user_id))
         session.commit()
 
         # 4. Initialize Default Lab Session (E2)
@@ -389,6 +476,25 @@ def init_db(engine=sync_engine):
                         is_sample=(idx == 1)
                     )
                     session.add(tc)
+
+        session.flush()
+        # Ensure seeded lab sessions (e.g. session #1) have at least default problems if none assigned
+        existing_sessions = session.query(LabSession).all()
+        for ls in existing_sessions:
+            prob_links = session.query(LabSessionProblem).filter(
+                LabSessionProblem.lab_session_id == ls.lab_session_id
+            ).count()
+            if prob_links == 0:
+                for order_idx, pid in enumerate([1, 2, 3], start=1):
+                    if session.query(Problem).filter(Problem.problem_id == pid).first():
+                        session.add(
+                            LabSessionProblem(
+                                lab_session_id=ls.lab_session_id,
+                                problem_id=pid,
+                                problem_order=order_idx,
+                                max_score=100,
+                            )
+                        )
 
         # 6. Ensure Demonstration Workloads for Student B & Student C
         from datetime import datetime as dt, timezone, timedelta

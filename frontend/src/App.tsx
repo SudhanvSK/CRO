@@ -9,14 +9,15 @@ import { LiveMonitorPage } from './pages/monitoring/LiveMonitorPage';
 import { FacultyDashboard } from './pages/faculty/FacultyDashboard';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { RecoveryLogPage } from './pages/monitoring/RecoveryLogPage';
+import { EvaluationsPage } from './pages/student/EvaluationsPage';
 import { CodeArenaPage } from './pages/playground/CodeArenaPage';
-import { SubmitWorkloadModal } from './components/common/SubmitWorkloadModal';
 import { LiveTicker } from './components/common/LiveTicker';
+import { ProfileSettingsModal } from './components/common/ProfileSettingsModal';
 
 export const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [activeTab, setActiveTab] = useState<string>('jobs');
-  const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [initializing, setInitializing] = useState(true);
 
   const getDefaultTab = (role: string) => {
@@ -26,6 +27,15 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
+    const savedTheme = localStorage.getItem('cro_theme');
+    if (savedTheme === 'dark') {
+      document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
+    } else {
+      document.documentElement.classList.add('light');
+      document.documentElement.classList.remove('dark');
+    }
+
     // Check existing stored session
     const token = localStorage.getItem('cro_token');
     if (token) {
@@ -63,7 +73,7 @@ export const App: React.FC = () => {
 
   if (initializing) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0B0F19] dark:bg-[#0B0F19] bg-[#F8FAFC] text-slate-400 font-mono text-sm">
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B0F19] text-slate-600 dark:text-slate-400 font-mono text-sm">
         Initializing Computing Resource Orchestration System...
       </div>
     );
@@ -74,39 +84,32 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0B0F19] dark:bg-[#0B0F19] bg-[#F8FAFC] text-slate-100 dark:text-slate-100 text-slate-800 transition-colors">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 transition-colors">
       {/* Navigation Header */}
       <Navbar
         user={currentUser}
-        activeTab={activeTab === 'submit' ? 'jobs' : activeTab}
-        setActiveTab={(tab) => {
-          if (tab === 'submit') {
-            setShowSubmitModal(true);
-          } else {
-            setActiveTab(tab);
-          }
-        }}
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        onOpenSettings={() => setShowSettingsModal(true)}
         onLogout={handleLogout}
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-6 md:p-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 md:p-8">
         {activeTab === 'arena' && <CodeArenaPage />}
-        {activeTab === 'jobs' && <StudentDashboard user={currentUser} />}
+        {activeTab === 'evaluations' && <EvaluationsPage user={currentUser} />}
+        {activeTab === 'jobs' && <StudentDashboard user={currentUser} onOpenEvaluations={() => setActiveTab('evaluations')} />}
         {activeTab === 'monitor' && <LiveMonitorPage />}
-        {activeTab === 'faculty' && <FacultyDashboard />}
+        {activeTab === 'faculty' && <FacultyDashboard user={currentUser} />}
         {activeTab === 'admin' && <AdminDashboard />}
         {activeTab === 'recovery' && <RecoveryLogPage />}
       </main>
 
-      {/* Floating Workload Submit Modal */}
-      {showSubmitModal && (
-        <SubmitWorkloadModal
-          onClose={() => setShowSubmitModal(false)}
-          onSuccess={() => {
-            setShowSubmitModal(false);
-            setActiveTab('jobs');
-          }}
+      {showSettingsModal && (
+        <ProfileSettingsModal
+          user={currentUser}
+          onClose={() => setShowSettingsModal(false)}
+          onUpdated={(u) => setCurrentUser(u)}
         />
       )}
 
