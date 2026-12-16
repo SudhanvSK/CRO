@@ -38,6 +38,16 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing database schema and authoritative seeds...")
     init_db()
 
+    try:
+        from app.core.database import SessionLocalSync
+        from app.api.v1.lab_sessions import reconcile_completed_exam_sessions
+        with SessionLocalSync() as db:
+            closed = reconcile_completed_exam_sessions(db)
+            if closed:
+                logger.info(f"Closed {closed} already-completed exam evaluation(s) on startup.")
+    except Exception as exc:
+        logger.warning(f"Startup exam session reconciliation skipped: {exc}")
+
     logger.info("Starting System Orchestrator multi-engine background loops...")
     system_orchestrator.start()
 

@@ -480,6 +480,7 @@ class ApiService {
     max_tab_switches: number;
     locked: boolean;
     status: string;
+    session_ended?: boolean;
     message: string;
     strike_logs?: Array<{ strike: number; timestamp: string; timestamp_ist: string; reason: string }>;
   }> {
@@ -494,6 +495,8 @@ class ApiService {
     lab_session_id: number;
     status: string;
     submitted_at: string;
+    session_ended?: boolean;
+    session_closes_at?: string;
     problems_solved: number;
     total_problems: number;
     total_score: number;
