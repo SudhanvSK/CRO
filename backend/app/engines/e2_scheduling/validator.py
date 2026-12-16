@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.jobs import WorkloadType, LabSession
+from app.models.resources import Resource
 from app.engines.e2_scheduling.schemas import WorkloadSubmission
 
 class ValidationError(Exception):
@@ -54,8 +55,24 @@ class WorkloadValidator:
             )
 
         # 4. Verify VRAM bounds (single GPU limit)
-        max_gpu_vram = int(settings.GPU_VRAM_MIB * (1 - settings.HOST_RESERVE_PERCENT / 100))
-        effective_max_vram = min(wt.max_vram_mib, max_gpu_vram)
+        vram_rows = session.query(Resource).filter(Resource.kind == "vram").all()
+        if vram_rows:
+            max_gpu_vram = max(max(0, r.total - r.reserved) for r in vram_rows)
+        else:
+            max_gpu_vram = int(settings.GPU_VRAM_MIB * (1 - settings.HOST_RESERVE_PERCENT / 100))
+
+        lab_session = None
+        if submission.lab_session_id:
+            lab_session = session.query(LabSession).filter(
+                LabSession.lab_session_id == submission.lab_session_id
+            ).first()
+
+        sess_vram_limit = int(getattr(lab_session, "vram_mib", 0) or 0) if lab_session else 0
+        if sess_vram_limit > 0:
+            effective_max_vram = min(max_gpu_vram, sess_vram_limit)
+        else:
+            effective_max_vram = min(wt.max_vram_mib, max_gpu_vram)
+
         if submission.vram_mib < 0 or submission.vram_mib > effective_max_vram:
             raise ValidationError(
                 "vram_mib", 
@@ -81,10 +98,6 @@ class WorkloadValidator:
             need_class = wt.default_need_class
 
         if submission.lab_session_id:
-            lab_session = session.query(LabSession).filter(
-                LabSession.lab_session_id == submission.lab_session_id
-            ).first()
-
             if lab_session:
                 opens = lab_session.opens_at
                 if opens.tzinfo is None:

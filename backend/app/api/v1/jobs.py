@@ -152,6 +152,7 @@ def submit_job(
     """Submits a workload request into the orchestration pipeline"""
     eff_cpu_milli = req.cpu_milli
     eff_ram_mib = req.ram_mib
+    eff_vram_mib = req.vram_mib
 
     is_student = (current_user.role == UserRole.STUDENT or str(current_user.role) == "student")
     if req.lab_session_id is not None:
@@ -246,9 +247,14 @@ def submit_job(
             # Enforce strict per-job resource slice configured on this session
             eff_cpu_milli = min(sess.cpu_milli, getattr(sess, "per_job_cpu_milli", 500) or 500)
             eff_ram_mib = min(sess.ram_mib, getattr(sess, "per_job_ram_mib", 256) or 256)
+            sess_vram_pool = int(getattr(sess, "vram_mib", 0) or 0)
+            sess_per_job_vram = int(getattr(sess, "per_job_vram_mib", 0) or 0)
+            eff_vram_mib = min(sess_vram_pool, sess_per_job_vram) if sess_vram_pool > 0 else 0
         else:
             eff_cpu_milli = min(req.cpu_milli, sess.cpu_milli)
             eff_ram_mib = min(req.ram_mib, sess.ram_mib)
+            sess_vram_pool = int(getattr(sess, "vram_mib", 0) or 0)
+            eff_vram_mib = min(req.vram_mib, sess_vram_pool) if sess_vram_pool > 0 else 0
 
     # Extract real client IP (supports direct TCP connection, Vite reverse proxy X-Forwarded-For, or client payload)
     client_ip = req.client_ip
@@ -354,7 +360,7 @@ def submit_job(
         lab_session_id=req.lab_session_id,
         cpu_milli=eff_cpu_milli,
         ram_mib=eff_ram_mib,
-        vram_mib=req.vram_mib,
+        vram_mib=eff_vram_mib,
         time_limit_s=req.time_limit_s,
         payload_path=payload_path
     )

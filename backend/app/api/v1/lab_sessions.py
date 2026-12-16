@@ -110,8 +110,10 @@ class CreateLabSessionRequest(BaseModel):
     closes_at: datetime
     cpu_milli: int = Field(default=2000, ge=250, le=64000)
     ram_mib: int = Field(default=2048, ge=128, le=65536)
+    vram_mib: int = Field(default=0, ge=0, le=65536)
     per_job_cpu_milli: int = Field(default=500, ge=100, le=16000)
     per_job_ram_mib: int = Field(default=256, ge=64, le=16384)
+    per_job_vram_mib: int = Field(default=0, ge=0, le=65536)
     max_tab_switches: int = Field(default=3, ge=1, le=20)
     target_scope: str = Field(default="all_mapped", description="'all_mapped' or 'selected'")
     allow_public_cases_after_end: bool = True
@@ -127,8 +129,10 @@ class UpdateLabSessionRequest(BaseModel):
     closes_at: Optional[datetime] = None
     cpu_milli: Optional[int] = Field(None, ge=250, le=64000)
     ram_mib: Optional[int] = Field(None, ge=128, le=65536)
+    vram_mib: Optional[int] = Field(None, ge=0, le=65536)
     per_job_cpu_milli: Optional[int] = Field(None, ge=100, le=16000)
     per_job_ram_mib: Optional[int] = Field(None, ge=64, le=16384)
+    per_job_vram_mib: Optional[int] = Field(None, ge=0, le=65536)
     max_tab_switches: Optional[int] = Field(None, ge=1, le=20)
     target_scope: Optional[str] = None
     allow_public_cases_after_end: Optional[bool] = None
@@ -149,8 +153,10 @@ class LabSessionItem(BaseModel):
     status_label: str = "UPCOMING"
     cpu_milli: int = 2000
     ram_mib: int = 2048
+    vram_mib: int = 0
     per_job_cpu_milli: int = 500
     per_job_ram_mib: int = 256
+    per_job_vram_mib: int = 0
     max_tab_switches: int = 3
     target_scope: str = "all_mapped"
     allow_public_cases_after_end: bool = True
@@ -311,8 +317,10 @@ def _build_session_item(
         status_label=status_label,
         cpu_milli=sess.cpu_milli,
         ram_mib=sess.ram_mib,
+        vram_mib=getattr(sess, "vram_mib", 0) or 0,
         per_job_cpu_milli=getattr(sess, "per_job_cpu_milli", 500) or 500,
         per_job_ram_mib=getattr(sess, "per_job_ram_mib", 256) or 256,
+        per_job_vram_mib=getattr(sess, "per_job_vram_mib", 0) or 0,
         max_tab_switches=getattr(sess, "max_tab_switches", 3) or 3,
         target_scope=getattr(sess, "target_scope", "all_mapped") or "all_mapped",
         allow_public_cases_after_end=bool(getattr(sess, "allow_public_cases_after_end", True)),
@@ -731,8 +739,10 @@ def _build_faculty_report_payload(db: Session, sess: LabSession) -> Dict[str, An
             "closes_at_ist": _fmt_ist(sess.closes_at),
             "cpu_milli": sess.cpu_milli,
             "ram_mib": sess.ram_mib,
+            "vram_mib": getattr(sess, "vram_mib", 0) or 0,
             "per_job_cpu_milli": getattr(sess, "per_job_cpu_milli", 500) or 500,
             "per_job_ram_mib": getattr(sess, "per_job_ram_mib", 256) or 256,
+            "per_job_vram_mib": getattr(sess, "per_job_vram_mib", 0) or 0,
             "max_tab_switches": getattr(sess, "max_tab_switches", 3) or 3,
             "allow_public_cases_after_end": bool(getattr(sess, "allow_public_cases_after_end", True)),
             "status_label": status_label,
@@ -897,17 +907,21 @@ def create_lab_session(
         # Normal Lab sessions (Class 2 low priority) use a fixed lower resource pool than Evaluations
         eff_cpu_milli = LAB_FIXED_CPU_MILLI
         eff_ram_mib = LAB_FIXED_RAM_MIB
+        eff_vram_mib = 0
         eff_per_job_cpu = LAB_FIXED_PER_JOB_CPU_MILLI
         eff_per_job_ram = LAB_FIXED_PER_JOB_RAM_MIB
+        eff_per_job_vram = 0
     else:
         eff_cpu_milli = req.cpu_milli
         eff_ram_mib = req.ram_mib
+        eff_vram_mib = req.vram_mib
         eff_per_job_cpu = req.per_job_cpu_milli
         eff_per_job_ram = req.per_job_ram_mib
-        if eff_per_job_cpu > eff_cpu_milli or eff_per_job_ram > eff_ram_mib:
+        eff_per_job_vram = req.per_job_vram_mib
+        if eff_per_job_cpu > eff_cpu_milli or eff_per_job_ram > eff_ram_mib or eff_per_job_vram > eff_vram_mib:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Per-job resource slice cannot exceed total session CPU/RAM budget.",
+                detail="Per-job resource slice cannot exceed total session CPU/RAM/VRAM budget.",
             )
 
     target_scope = req.target_scope if req.target_scope in ("all_mapped", "selected") else "all_mapped"
@@ -920,8 +934,10 @@ def create_lab_session(
         closes_at=closes_naive,
         cpu_milli=eff_cpu_milli,
         ram_mib=eff_ram_mib,
+        vram_mib=eff_vram_mib,
         per_job_cpu_milli=eff_per_job_cpu,
         per_job_ram_mib=eff_per_job_ram,
+        per_job_vram_mib=eff_per_job_vram,
         max_tab_switches=req.max_tab_switches,
         target_scope=target_scope,
         allow_public_cases_after_end=req.allow_public_cases_after_end,
@@ -986,18 +1002,28 @@ def update_lab_session(
     if sess.kind == "lab":
         sess.cpu_milli = LAB_FIXED_CPU_MILLI
         sess.ram_mib = LAB_FIXED_RAM_MIB
+        sess.vram_mib = 0
         sess.per_job_cpu_milli = LAB_FIXED_PER_JOB_CPU_MILLI
         sess.per_job_ram_mib = LAB_FIXED_PER_JOB_RAM_MIB
+        sess.per_job_vram_mib = 0
     else:
         if req.cpu_milli is not None:
             sess.cpu_milli = req.cpu_milli
         if req.ram_mib is not None:
             sess.ram_mib = req.ram_mib
+        if req.vram_mib is not None:
+            sess.vram_mib = req.vram_mib
         if req.per_job_cpu_milli is not None:
             sess.per_job_cpu_milli = req.per_job_cpu_milli
         if req.per_job_ram_mib is not None:
             sess.per_job_ram_mib = req.per_job_ram_mib
-        if sess.per_job_cpu_milli > sess.cpu_milli or sess.per_job_ram_mib > sess.ram_mib:
+        if req.per_job_vram_mib is not None:
+            sess.per_job_vram_mib = req.per_job_vram_mib
+        if (
+            sess.per_job_cpu_milli > sess.cpu_milli
+            or sess.per_job_ram_mib > sess.ram_mib
+            or (getattr(sess, "per_job_vram_mib", 0) or 0) > (getattr(sess, "vram_mib", 0) or 0)
+        ):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Per-job slice cannot exceed session budget")
 
     if req.max_tab_switches is not None:

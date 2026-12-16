@@ -252,3 +252,56 @@ def test_workflow_5_policy_and_reconciliation(client: TestClient):
     rec_resp = client.get("/api/admin/reconcile", headers=admin_headers)
     assert rec_resp.status_code == 200
     assert rec_resp.json()["reconciled"] is True
+
+
+def test_lab_session_gpu_vram_crud_and_validation(client: TestClient):
+    """Verifies faculty can create and update lab sessions with GPU VRAM limits and per-job VRAM slices."""
+    faculty_token = get_auth_token(client, "faculty1", "FacultyPassword123")
+    headers = {"Authorization": f"Bearer {faculty_token}"}
+
+    now = datetime.now(timezone.utc)
+    create_resp = client.post(
+        "/api/lab-sessions",
+        json={
+            "title": "GPU CUDA Lab",
+            "kind": "exam",
+            "opens_at": (now - timedelta(minutes=5)).isoformat(),
+            "closes_at": (now + timedelta(hours=2)).isoformat(),
+            "cpu_milli": 4000,
+            "ram_mib": 4096,
+            "vram_mib": 2048,
+            "per_job_cpu_milli": 1000,
+            "per_job_ram_mib": 1024,
+            "per_job_vram_mib": 1024,
+            "problem_ids": [1],
+        },
+        headers=headers,
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    created = create_resp.json()
+    assert created["vram_mib"] == 2048
+    assert created["per_job_vram_mib"] == 1024
+    sid = created["lab_session_id"]
+
+    # Reject per_job_vram_mib > vram_mib
+    bad_resp = client.put(
+        f"/api/lab-sessions/{sid}",
+        json={"per_job_vram_mib": 4096},
+        headers=headers,
+    )
+    assert bad_resp.status_code == 400
+
+    # Update GPU VRAM budget cleanly
+    upd_resp = client.put(
+        f"/api/lab-sessions/{sid}",
+        json={"vram_mib": 4096, "per_job_vram_mib": 2048},
+        headers=headers,
+    )
+    assert upd_resp.status_code == 200, upd_resp.text
+    updated = upd_resp.json()
+    assert updated["vram_mib"] == 4096
+    assert updated["per_job_vram_mib"] == 2048
+
+    # Cleanup
+    del_resp = client.delete(f"/api/lab-sessions/{sid}", headers=headers)
+    assert del_resp.status_code == 200

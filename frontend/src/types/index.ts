@@ -210,8 +210,10 @@ export interface LabSessionItem {
   status_label?: 'ACTIVE' | 'UPCOMING' | 'COMPLETED';
   cpu_milli?: number;
   ram_mib?: number;
+  vram_mib?: number;
   per_job_cpu_milli?: number;
   per_job_ram_mib?: number;
+  per_job_vram_mib?: number;
   max_tab_switches?: number;
   target_scope?: 'all_mapped' | 'selected';
   allow_public_cases_after_end?: boolean;
@@ -291,10 +293,13 @@ export interface ActiveLabSessionAllocation {
   kind: string;
   cpu_milli: number;
   ram_mib: number;
+  vram_mib?: number;
   used_cpu_milli?: number;
   used_ram_mib?: number;
+  used_vram_mib?: number;
   free_cpu_milli?: number;
   free_ram_mib?: number;
+  free_vram_mib?: number;
   queued_jobs?: number;
 }
 
@@ -303,6 +308,7 @@ export interface ResourcesResponseData {
   active_lab_sessions?: ActiveLabSessionAllocation[];
   session_allocated_cpu?: number;
   session_allocated_ram?: number;
+  session_allocated_vram?: number;
 }
 
 export interface WebSocketEvent<T = any> {

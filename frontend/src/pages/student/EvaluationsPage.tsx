@@ -440,7 +440,7 @@ export const EvaluationsPage: React.FC<EvaluationsPageProps> = ({ user }) => {
                 lab_session_id: sid,
                 cpu_milli: activeEval.session.per_job_cpu_milli || 500,
                 ram_mib: activeEval.session.per_job_ram_mib || 256,
-                vram_mib: 0,
+                vram_mib: activeEval.session.per_job_vram_mib || 0,
                 time_limit_s: Math.max(2, Math.ceil(currentProblem.time_limit_ms / 1000) + 2),
                 source_code: draft,
                 language: langDrafts[dk] || 'python',
@@ -727,7 +727,7 @@ export const EvaluationsPage: React.FC<EvaluationsPageProps> = ({ user }) => {
         lab_session_id: sessionId,
         cpu_milli: activeEval.session.per_job_cpu_milli || 500,
         ram_mib: activeEval.session.per_job_ram_mib || 256,
-        vram_mib: 0,
+        vram_mib: activeEval.session.per_job_vram_mib || 0,
         time_limit_s: Math.max(2, Math.ceil(currentProblem.time_limit_ms / 1000) + 2),
         source_code: activeCode,
         language: activeLang,
@@ -881,8 +881,8 @@ export const EvaluationsPage: React.FC<EvaluationsPageProps> = ({ user }) => {
               </span>
             </div>
             <div className="text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono">
-              <span>Pool: {sess.cpu_milli}m / {sess.ram_mib} MiB</span>
-              <span>Per Job: {sess.per_job_cpu_milli}m / {sess.per_job_ram_mib} MiB</span>
+              <span>Pool: {sess.cpu_milli}m / {sess.ram_mib} MiB{(sess.vram_mib ?? 0) > 0 ? ` / ${sess.vram_mib} MiB GPU` : ''}</span>
+              <span>Per Job: {sess.per_job_cpu_milli}m / {sess.per_job_ram_mib} MiB{(sess.per_job_vram_mib ?? 0) > 0 ? ` / ${sess.per_job_vram_mib} MiB GPU` : ''}</span>
               <span>Tab Lock &amp; No Copy/Paste Active</span>
             </div>
           </div>
@@ -1391,7 +1391,7 @@ export const EvaluationsPage: React.FC<EvaluationsPageProps> = ({ user }) => {
                   <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 flex-wrap gap-2">
                     <span className="flex items-center gap-1.5 font-mono">
                       <Cpu className="w-3.5 h-3.5 text-sky-500" />
-                      Pool: {s.cpu_milli}m / {s.ram_mib} MiB ({s.per_job_ram_mib} MiB/job)
+                      Pool: {s.cpu_milli}m / {s.ram_mib} MiB{(s.vram_mib ?? 0) > 0 ? ` / ${s.vram_mib} MiB GPU` : ''} ({s.per_job_ram_mib} MiB/job{(s.per_job_vram_mib ?? 0) > 0 ? `, ${s.per_job_vram_mib} MiB GPU/job` : ''})
                     </span>
                     {evalState && (
                       <span className="text-amber-700 dark:text-amber-300 font-mono font-semibold">

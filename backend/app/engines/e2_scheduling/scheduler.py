@@ -211,6 +211,12 @@ class WorkloadSchedulingService:
                 sess_free_ram = max(0, int(lab_sess.ram_mib or 0) - used_ram)
                 if candidate.cpu_milli > sess_free_cpu or candidate.ram_mib > sess_free_ram:
                     return False
+                sess_vram_limit = int(getattr(lab_sess, "vram_mib", 0) or 0)
+                if candidate.vram_mib > 0 and sess_vram_limit > 0:
+                    used_vram = e3_service.get_session_vram_usage(session, lab_sess.lab_session_id)
+                    sess_free_vram = max(0, sess_vram_limit - used_vram)
+                    if candidate.vram_mib > sess_free_vram:
+                        return False
                 # Physical host ceiling check
                 return (
                     candidate.cpu_milli <= snapshot.free_cpu_milli
@@ -225,6 +231,11 @@ class WorkloadSchedulingService:
             unconsumed_ram = sum(v["unconsumed_ram"] for v in active_reserves.values())
             eff_free_cpu = max(0, eff_free_cpu - unconsumed_cpu)
             eff_free_ram = max(0, eff_free_ram - unconsumed_ram)
+            if candidate.vram_mib > 0:
+                unconsumed_vram = sum(v.get("unconsumed_vram", 0) for v in active_reserves.values())
+                total_gpu_free = sum(gpu.free_mib for gpu in snapshot.gpus)
+                if max(0, total_gpu_free - unconsumed_vram) < candidate.vram_mib:
+                    return False
 
         if candidate.cpu_milli > eff_free_cpu:
             return False
@@ -250,6 +261,9 @@ class WorkloadSchedulingService:
             ).first()
             if lab_sess:
                 if candidate.cpu_milli > (lab_sess.cpu_milli or 0) or candidate.ram_mib > (lab_sess.ram_mib or 0):
+                    return False
+                sess_vram_limit = int(getattr(lab_sess, "vram_mib", 0) or 0)
+                if candidate.vram_mib > 0 and sess_vram_limit > 0 and candidate.vram_mib > sess_vram_limit:
                     return False
         return True
 

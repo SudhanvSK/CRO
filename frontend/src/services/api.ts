@@ -379,8 +379,10 @@ class ApiService {
     closes_at: string;
     cpu_milli?: number;
     ram_mib?: number;
+    vram_mib?: number;
     per_job_cpu_milli?: number;
     per_job_ram_mib?: number;
+    per_job_vram_mib?: number;
     max_tab_switches?: number;
     target_scope?: 'all_mapped' | 'selected';
     allow_public_cases_after_end?: boolean;
@@ -401,8 +403,10 @@ class ApiService {
     closes_at?: string;
     cpu_milli?: number;
     ram_mib?: number;
+    vram_mib?: number;
     per_job_cpu_milli?: number;
     per_job_ram_mib?: number;
+    per_job_vram_mib?: number;
     max_tab_switches?: number;
     target_scope?: 'all_mapped' | 'selected';
     allow_public_cases_after_end?: boolean;

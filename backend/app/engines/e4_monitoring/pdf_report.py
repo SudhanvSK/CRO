@@ -362,10 +362,14 @@ def build_faculty_report_pdf(report: Dict[str, Any]) -> bytes:
     ])
 
     canvas.draw_section_heading("Session Window & Cluster Resource Budget")
+    vram_pool = int(sess.get("vram_mib", 0) or 0)
+    per_job_vram = int(sess.get("per_job_vram_mib", 0) or 0)
+    vram_pool_str = f" / {vram_pool} MiB VRAM" if vram_pool > 0 else ""
+    per_job_vram_str = f" / {per_job_vram} MiB VRAM" if per_job_vram > 0 else ""
     canvas.draw_key_value_lines([
         ("Evaluation Window", f"{sess.get('opens_at_ist', '-')}  to  {sess.get('closes_at_ist', '-')}"),
-        ("Session Budget", f"{sess.get('cpu_milli', 0)} mCPU / {sess.get('ram_mib', 0)} MiB RAM (Isolated Session Pool)"),
-        ("Per-Job Isolation", f"{sess.get('per_job_cpu_milli', 500)} mCPU / {sess.get('per_job_ram_mib', 256)} MiB per submission"),
+        ("Session Budget", f"{sess.get('cpu_milli', 0)} mCPU / {sess.get('ram_mib', 0)} MiB RAM{vram_pool_str} (Isolated Session Pool)"),
+        ("Per-Job Isolation", f"{sess.get('per_job_cpu_milli', 500)} mCPU / {sess.get('per_job_ram_mib', 256)} MiB{per_job_vram_str} per submission"),
         ("Tab-Lock Limit", f"Max {sess.get('max_tab_switches', 3)} strikes | Public cases after end: {sess.get('allow_public_cases_after_end', True)}"),
     ])
 

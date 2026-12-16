@@ -58,6 +58,20 @@ class ResourceAllocationService:
         ).first()
         return (int(row[0] or 0), int(row[1] or 0)) if row else (0, 0)
 
+    def get_session_vram_usage(self, session: Session, lab_session_id: int) -> int:
+        """Returns currently open VRAM (MiB) allocated to running/allocated jobs in this lab session."""
+        val = session.query(
+            func.coalesce(func.sum(Job.vram_mib), 0)
+        ).join(
+            Allocation, Allocation.job_id == Job.job_id
+        ).filter(
+            and_(
+                Job.lab_session_id == lab_session_id,
+                Allocation.status == "open",
+            )
+        ).scalar()
+        return int(val or 0)
+
     def get_active_session_reserves(self, session: Session) -> Dict[int, Dict[str, int]]:
         """
         Returns a mapping of active lab_session_id -> budget/usage/remaining for sessions open right now.
@@ -70,17 +84,23 @@ class ResourceAllocationService:
             s_close = s.closes_at.replace(tzinfo=timezone.utc) if s.closes_at.tzinfo is None else s.closes_at
             if s_open <= now <= s_close:
                 used_cpu, used_ram = self.get_session_usage(session, s.lab_session_id)
+                used_vram = self.get_session_vram_usage(session, s.lab_session_id)
                 total_cpu = int(getattr(s, "cpu_milli", 2000) or 2000)
                 total_ram = int(getattr(s, "ram_mib", 2048) or 2048)
+                total_vram = int(getattr(s, "vram_mib", 0) or 0)
                 active_map[s.lab_session_id] = {
                     "total_cpu": total_cpu,
                     "total_ram": total_ram,
+                    "total_vram": total_vram,
                     "used_cpu": used_cpu,
                     "used_ram": used_ram,
+                    "used_vram": used_vram,
                     "free_cpu": max(0, total_cpu - used_cpu),
                     "free_ram": max(0, total_ram - used_ram),
+                    "free_vram": max(0, total_vram - used_vram),
                     "unconsumed_cpu": max(0, total_cpu - used_cpu),
                     "unconsumed_ram": max(0, total_ram - used_ram),
+                    "unconsumed_vram": max(0, total_vram - used_vram),
                 }
         return active_map
 
@@ -194,6 +214,20 @@ class ResourceAllocationService:
                             outcome=AllocationOutcome.REFUSED,
                             reason="Insufficient lab session CPU or RAM budget"
                         )
+                    sess_vram_limit = int(getattr(lab_sess, "vram_mib", 0) or 0)
+                    if vector.vram_mib > 0 and sess_vram_limit > 0:
+                        used_s_vram = self.get_session_vram_usage(session, lab_sess.lab_session_id)
+                        sess_free_vram = max(0, sess_vram_limit - used_s_vram)
+                        if vector.vram_mib > sess_free_vram:
+                            self._record_refusal(
+                                session, job_id,
+                                f"Insufficient session VRAM for LabSession #{lab_sess.lab_session_id}: "
+                                f"requested VRAM={vector.vram_mib} (session_free={sess_free_vram})"
+                            )
+                            return AllocationResult(
+                                outcome=AllocationOutcome.REFUSED,
+                                reason="Insufficient lab session GPU VRAM budget"
+                            )
             else:
                 # Non-session jobs must respect unconsumed slices reserved for active lab sessions
                 unconsumed_cpu = sum(v["unconsumed_cpu"] for v in active_reserves.values())
@@ -215,6 +249,24 @@ class ResourceAllocationService:
             # Step 6: GPU Best-Fit Selection on a single GPU
             selected_gpu_res: Optional[Resource] = None
             if vector.vram_mib > 0:
+                if not (job_obj and job_obj.lab_session_id is not None):
+                    unconsumed_vram = sum(v.get("unconsumed_vram", 0) for v in active_reserves.values())
+                    total_vram_free = sum(
+                        max(0, r.total - r.reserved - r.allocated)
+                        for r in locked_resources
+                        if r.kind == "vram"
+                    )
+                    if max(0, total_vram_free - unconsumed_vram) < vector.vram_mib:
+                        self._record_refusal(
+                            session, job_id,
+                            f"Insufficient unreserved VRAM: requested {vector.vram_mib} MiB, "
+                            f"remaining outside active sessions={max(0, total_vram_free - unconsumed_vram)} MiB"
+                        )
+                        return AllocationResult(
+                            outcome=AllocationOutcome.REFUSED,
+                            reason="Insufficient GPU VRAM outside active session reserves"
+                        )
+
                 gpu_candidates = [
                     r for r in locked_resources 
                     if r.kind == "vram" and (r.total - r.reserved - r.allocated) >= vector.vram_mib

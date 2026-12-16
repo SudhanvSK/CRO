@@ -30,6 +30,7 @@ interface ResourcePreset {
   name: string;
   cpu_milli: number;
   ram_mib: number;
+  vram_mib: number;
   description: string;
 }
 
@@ -39,13 +40,14 @@ const FIXED_LAB_PER_JOB_CPU_MILLI = 500;
 const FIXED_LAB_PER_JOB_RAM_MIB = 128;
 
 const RESOURCE_PRESETS: ResourcePreset[] = [
-  { id: 'micro512', name: 'Batch Eval Pool (512 MiB Cap)', cpu_milli: 2000, ram_mib: 512, description: '2.0 Cores CPU • 512 MiB RAM (Queues batch submissions smoothly when pool saturates)' },
-  { id: 'standard', name: 'Standard Eval Pool', cpu_milli: 2000, ram_mib: 2048, description: '2.0 Cores CPU • 2 GB RAM (Standard coding evaluation pool)' },
-  { id: 'exam', name: 'Intermediate Exam Pool', cpu_milli: 4000, ram_mib: 4096, description: '4.0 Cores CPU • 4 GB RAM (Medium multi-threading / tests)' },
-  { id: 'heavy', name: 'Heavy Compute Eval Pool', cpu_milli: 8000, ram_mib: 8192, description: '8.0 Cores CPU • 8 GB RAM (Complex algorithms / large sets)' },
-  { id: 'ai', name: 'Data Science & AI Eval Pool', cpu_milli: 12000, ram_mib: 16384, description: '12.0 Cores CPU • 16 GB RAM (Heavy matrix / ML workflows)' },
-  { id: 'cluster', name: 'High-Performance Eval Cluster', cpu_milli: 16000, ram_mib: 20480, description: '16.0 Cores CPU • 20 GB RAM (Peak concurrent cluster batch)' },
-  { id: 'custom', name: 'Custom Resource Specification...', cpu_milli: 2000, ram_mib: 2048, description: 'Manually specify custom CPU and RAM limits' }
+  { id: 'micro512', name: 'Batch Eval Pool (512 MiB Cap)', cpu_milli: 2000, ram_mib: 512, vram_mib: 0, description: '2.0 Cores CPU • 512 MiB RAM (Queues batch submissions smoothly when pool saturates)' },
+  { id: 'standard', name: 'Standard Eval Pool', cpu_milli: 2000, ram_mib: 2048, vram_mib: 0, description: '2.0 Cores CPU • 2 GB RAM (Standard coding evaluation pool)' },
+  { id: 'exam', name: 'Intermediate Exam Pool', cpu_milli: 4000, ram_mib: 4096, vram_mib: 0, description: '4.0 Cores CPU • 4 GB RAM (Medium multi-threading / tests)' },
+  { id: 'heavy', name: 'Heavy Compute Eval Pool', cpu_milli: 8000, ram_mib: 8192, vram_mib: 0, description: '8.0 Cores CPU • 8 GB RAM (Complex algorithms / large sets)' },
+  { id: 'gpu_lab', name: 'GPU Accelerated Eval Pool (CUDA/AI)', cpu_milli: 4000, ram_mib: 4096, vram_mib: 2048, description: '4.0 Cores CPU • 4 GB RAM • 2 GB GPU VRAM (GPU compute & CUDA workloads)' },
+  { id: 'ai', name: 'Data Science & AI Eval Pool', cpu_milli: 12000, ram_mib: 16384, vram_mib: 4096, description: '12.0 Cores CPU • 16 GB RAM • 4 GB GPU VRAM (Heavy matrix / ML workflows)' },
+  { id: 'cluster', name: 'High-Performance Eval Cluster', cpu_milli: 16000, ram_mib: 20480, vram_mib: 4096, description: '16.0 Cores CPU • 20 GB RAM • 4 GB GPU VRAM (Peak concurrent cluster batch)' },
+  { id: 'custom', name: 'Custom Resource Specification...', cpu_milli: 2000, ram_mib: 2048, vram_mib: 0, description: 'Manually specify custom CPU, RAM, and GPU VRAM limits' }
 ];
 
 interface FacultyDashboardProps {
@@ -117,8 +119,12 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
   const [sessionResourcePreset, setSessionResourcePreset] = useState<string>('micro512');
   const [sessionCpuMilli, setSessionCpuMilli] = useState<number>(2000);
   const [sessionRamMib, setSessionRamMib] = useState<number>(512);
+  const [sessionVramMib, setSessionVramMib] = useState<number>(0);
   const [sessionPerJobCpuMilli, setSessionPerJobCpuMilli] = useState<number>(500);
   const [sessionPerJobRamMib, setSessionPerJobRamMib] = useState<number>(128);
+  const [sessionPerJobVramMib, setSessionPerJobVramMib] = useState<number>(0);
+  const [hostGpus, setHostGpus] = useState<Array<{ index: number; model: string; total_vram_mib: number; free_vram_mib: number }>>([]);
+  const [maxAllocatableVramMib, setMaxAllocatableVramMib] = useState<number>(0);
   const [sessionMaxTabSwitches, setSessionMaxTabSwitches] = useState<number>(3);
   const [sessionTargetScope, setSessionTargetScope] = useState<'all_mapped' | 'selected'>('all_mapped');
   const [sessionAllowPublicAfterEnd, setSessionAllowPublicAfterEnd] = useState<boolean>(true);
@@ -139,6 +145,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
     if (found && presetId !== 'custom') {
       setSessionCpuMilli(found.cpu_milli);
       setSessionRamMib(found.ram_mib);
+      const nextVram = maxAllocatableVramMib > 0 ? Math.min(found.vram_mib, maxAllocatableVramMib) : 0;
+      setSessionVramMib(nextVram);
+      setSessionPerJobVramMib(nextVram > 0 ? Math.min(1024, nextVram) : 0);
     }
   };
 
@@ -161,8 +170,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
   const [editSessionResourcePreset, setEditSessionResourcePreset] = useState<string>('standard');
   const [editSessionCpuMilli, setEditSessionCpuMilli] = useState<number>(2000);
   const [editSessionRamMib, setEditSessionRamMib] = useState<number>(2048);
+  const [editSessionVramMib, setEditSessionVramMib] = useState<number>(0);
   const [editSessionPerJobCpuMilli, setEditSessionPerJobCpuMilli] = useState<number>(500);
   const [editSessionPerJobRamMib, setEditSessionPerJobRamMib] = useState<number>(128);
+  const [editSessionPerJobVramMib, setEditSessionPerJobVramMib] = useState<number>(0);
   const [editSessionMaxTabSwitches, setEditSessionMaxTabSwitches] = useState<number>(3);
   const [editSessionTargetScope, setEditSessionTargetScope] = useState<'all_mapped' | 'selected'>('all_mapped');
   const [editSessionAllowPublicAfterEnd, setEditSessionAllowPublicAfterEnd] = useState<boolean>(true);
@@ -175,6 +186,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
     if (found && presetId !== 'custom') {
       setEditSessionCpuMilli(found.cpu_milli);
       setEditSessionRamMib(found.ram_mib);
+      const nextVram = maxAllocatableVramMib > 0 ? Math.min(found.vram_mib, maxAllocatableVramMib) : 0;
+      setEditSessionVramMib(nextVram);
+      setEditSessionPerJobVramMib(nextVram > 0 ? Math.min(1024, nextVram) : 0);
     }
   };
   const [editingTestCase, setEditingTestCase] = useState<{
@@ -203,14 +217,28 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
 
   const loadData = async () => {
     try {
-      const [p, s, st] = await Promise.all([
+      const [p, s, st, sysInfo, resTelemetry] = await Promise.all([
         api.listProblems(),
         api.listLabSessions(),
         api.listUsers('student').catch(() => []),
+        api.getSystemInfo().catch(() => null),
+        api.getResources().catch(() => null),
       ]);
       setProblems(p);
       setLabSessions(s);
       setStudents(st);
+      const detectedGpus = sysInfo?.hardware?.gpus || [];
+      setHostGpus(detectedGpus);
+      const vramRows = (resTelemetry?.resources || []).filter((r: any) => r.kind === 'vram');
+      if (vramRows.length > 0) {
+        const maxAlloc = Math.max(...vramRows.map((r: any) => Math.max(0, (r.total || 0) - (r.reserved || 0))));
+        setMaxAllocatableVramMib(maxAlloc);
+      } else if (detectedGpus.length > 0) {
+        const maxTotal = Math.max(...detectedGpus.map((g: any) => g.total_vram_mib || 0));
+        setMaxAllocatableVramMib(Math.floor(maxTotal * 0.9));
+      } else {
+        setMaxAllocatableVramMib(0);
+      }
     } catch (err: any) {
       setError(err.message);
     }
@@ -432,8 +460,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
     setEditOpensAt(toLocalInputString(s.opens_at));
     setEditClosesAt(toLocalInputString(s.closes_at));
 
+    const sessVram = s.vram_mib || 0;
     const matchedPreset = RESOURCE_PRESETS.find(
-      (p) => p.id !== 'custom' && p.cpu_milli === s.cpu_milli && p.ram_mib === s.ram_mib
+      (p) => p.id !== 'custom' && p.cpu_milli === s.cpu_milli && p.ram_mib === s.ram_mib && p.vram_mib === sessVram
     );
     if (matchedPreset) {
       setEditSessionResourcePreset(matchedPreset.id);
@@ -442,8 +471,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
     }
     setEditSessionCpuMilli(s.cpu_milli || 2000);
     setEditSessionRamMib(s.ram_mib || 2048);
+    setEditSessionVramMib(sessVram);
     setEditSessionPerJobCpuMilli(s.per_job_cpu_milli || 500);
     setEditSessionPerJobRamMib(s.per_job_ram_mib || 256);
+    setEditSessionPerJobVramMib(s.per_job_vram_mib || 0);
     setEditSessionMaxTabSwitches(s.max_tab_switches || 3);
     setEditSessionTargetScope((s.target_scope as 'all_mapped' | 'selected') || 'all_mapped');
     setEditSessionAllowPublicAfterEnd(s.allow_public_cases_after_end ?? true);
@@ -488,8 +519,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
         closes_at: endISO,
         cpu_milli: effectiveCpu,
         ram_mib: effectiveRam,
+        vram_mib: sessionKind === 'lab' ? 0 : sessionVramMib,
         per_job_cpu_milli: effectivePerJobCpu,
         per_job_ram_mib: effectivePerJobRam,
+        per_job_vram_mib: sessionKind === 'lab' ? 0 : (sessionVramMib > 0 ? Math.min(sessionPerJobVramMib, sessionVramMib) : 0),
         max_tab_switches: sessionMaxTabSwitches,
         target_scope: sessionTargetScope,
         allow_public_cases_after_end: sessionAllowPublicAfterEnd,
@@ -503,8 +536,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
       setSessionResourcePreset('micro512');
       setSessionCpuMilli(2000);
       setSessionRamMib(512);
+      setSessionVramMib(0);
       setSessionPerJobCpuMilli(500);
       setSessionPerJobRamMib(128);
+      setSessionPerJobVramMib(0);
       setSessionStudentIds([]);
       loadData();
     } catch (err: any) {
@@ -551,8 +586,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
         closes_at: endISO,
         cpu_milli: effectiveCpu,
         ram_mib: effectiveRam,
+        vram_mib: editSessionKind === 'lab' ? 0 : editSessionVramMib,
         per_job_cpu_milli: effectivePerJobCpu,
         per_job_ram_mib: effectivePerJobRam,
+        per_job_vram_mib: editSessionKind === 'lab' ? 0 : (editSessionVramMib > 0 ? Math.min(editSessionPerJobVramMib, editSessionVramMib) : 0),
         max_tab_switches: editSessionMaxTabSwitches,
         target_scope: editSessionTargetScope,
         allow_public_cases_after_end: editSessionAllowPublicAfterEnd,
@@ -817,7 +854,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                           Required Compute Resources (Eval Pool)
                         </label>
                         <span className="text-[10px] text-indigo-400 font-mono">
-                          {(sessionCpuMilli / 1000).toFixed(1)} Cores • {(sessionRamMib / 1024).toFixed(1)} GB
+                          {(sessionCpuMilli / 1000).toFixed(1)} Cores • {(sessionRamMib / 1024).toFixed(1)} GB{sessionVramMib > 0 ? ` • ${sessionVramMib} MiB GPU` : ''}
                         </span>
                       </div>
 
@@ -826,18 +863,90 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                         onChange={(e) => handlePresetChange(e.target.value)}
                         className="glass-input w-full text-xs"
                       >
-                        {RESOURCE_PRESETS.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} ({p.cpu_milli}m CPU, {p.ram_mib} MiB RAM)
-                          </option>
-                        ))}
+                        {RESOURCE_PRESETS.map((p) => {
+                          const effectiveVram = maxAllocatableVramMib > 0 ? Math.min(p.vram_mib, maxAllocatableVramMib) : 0;
+                          return (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.cpu_milli}m CPU, {p.ram_mib} MiB RAM{effectiveVram > 0 ? `, ${effectiveVram} MiB GPU` : ''})
+                            </option>
+                          );
+                        })}
                       </select>
                       <p className="text-[11px] text-slate-400 dark:text-slate-400 text-slate-500 font-mono">
                         {RESOURCE_PRESETS.find((p) => p.id === sessionResourcePreset)?.description}
                       </p>
 
+                      {hostGpus.length > 0 && (
+                        <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-2">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[11px] font-mono text-emerald-300 font-semibold">
+                              GPU Detected: {hostGpus[0].model} ({maxAllocatableVramMib} MiB allocatable)
+                            </span>
+                            <div className="flex items-center gap-1">
+                              {[0, 1024, 2048, maxAllocatableVramMib].filter((v, i, arr) => v <= maxAllocatableVramMib && arr.indexOf(v) === i).map((val) => (
+                                <button
+                                  key={val}
+                                  type="button"
+                                  onClick={() => {
+                                    setSessionVramMib(val);
+                                    if (val === 0) {
+                                      setSessionPerJobVramMib(0);
+                                    } else if (sessionPerJobVramMib === 0 || sessionPerJobVramMib > val) {
+                                      setSessionPerJobVramMib(Math.min(1024, val));
+                                    }
+                                  }}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-mono border transition-colors ${
+                                    sessionVramMib === val
+                                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 font-bold'
+                                      : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                                  }`}
+                                >
+                                  {val === 0 ? 'No GPU' : val === maxAllocatableVramMib ? `Max (${val})` : `${val} MiB`}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] text-slate-300 mb-1">Pool GPU VRAM (MiB)</label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={maxAllocatableVramMib || 65536}
+                                step={256}
+                                value={sessionVramMib}
+                                onChange={(e) => {
+                                  const val = Math.max(0, Number(e.target.value));
+                                  setSessionVramMib(val);
+                                  if (val === 0) {
+                                    setSessionPerJobVramMib(0);
+                                  } else if (sessionPerJobVramMib === 0 || sessionPerJobVramMib > val) {
+                                    setSessionPerJobVramMib(Math.min(1024, val));
+                                  }
+                                }}
+                                className="glass-input w-full text-xs font-mono"
+                                placeholder="0 (CPU only)"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-slate-300 mb-1">Per-Job GPU VRAM (MiB)</label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={sessionVramMib}
+                                step={128}
+                                disabled={sessionVramMib === 0}
+                                value={sessionVramMib > 0 ? sessionPerJobVramMib : 0}
+                                onChange={(e) => setSessionPerJobVramMib(Math.max(0, Math.min(sessionVramMib, Number(e.target.value))))}
+                                className="glass-input w-full text-xs font-mono disabled:opacity-50"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                       {sessionResourcePreset === 'custom' && (
-                        <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-white/5 border border-white/10 animate-fade-in">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-white/5 border border-white/10 animate-fade-in">
                           <div>
                             <label className="block text-[11px] font-semibold text-slate-300 mb-1">CPU (milli-cores)</label>
                             <input
@@ -865,6 +974,28 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                               placeholder="e.g. 512"
                             />
                             <span className="text-[10px] text-slate-400 font-mono">{(sessionRamMib / 1024).toFixed(2)} GB RAM</span>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-300 mb-1">GPU VRAM (MiB)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={maxAllocatableVramMib > 0 ? maxAllocatableVramMib : 65536}
+                              step={256}
+                              value={sessionVramMib}
+                              onChange={(e) => {
+                                const val = Math.max(0, Number(e.target.value));
+                                setSessionVramMib(val);
+                                if (val === 0) {
+                                  setSessionPerJobVramMib(0);
+                                } else if (sessionPerJobVramMib === 0 || sessionPerJobVramMib > val) {
+                                  setSessionPerJobVramMib(Math.min(1024, val));
+                                }
+                              }}
+                              className="glass-input w-full text-xs font-mono"
+                              placeholder="e.g. 2048"
+                            />
+                            <span className="text-[10px] text-slate-400 font-mono">{(sessionVramMib / 1024).toFixed(2)} GB VRAM</span>
                           </div>
                         </div>
                       )}
@@ -1046,7 +1177,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                         <div className="text-[11px] text-indigo-400 dark:text-indigo-400 text-indigo-600 font-mono flex items-center gap-1.5 mt-1">
                           <Cpu className="w-3 h-3 flex-shrink-0" />
                           <span>
-                            Pool: <strong>{(((s.cpu_milli ?? 2000)) / 1000).toFixed(1)}c</strong> ({s.cpu_milli ?? 2000}m) • <strong>{s.ram_mib ?? 2048} MiB</strong> • Per Job: {s.per_job_ram_mib ?? 256} MiB
+                            Pool: <strong>{(((s.cpu_milli ?? 2000)) / 1000).toFixed(1)}c</strong> ({s.cpu_milli ?? 2000}m) • <strong>{s.ram_mib ?? 2048} MiB</strong>{(s.vram_mib ?? 0) > 0 ? <> • <strong>{s.vram_mib} MiB GPU</strong></> : null} • Per Job: {s.per_job_ram_mib ?? 256} MiB{(s.per_job_vram_mib ?? 0) > 0 ? ` / ${s.per_job_vram_mib} MiB GPU` : ''}
                           </span>
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono mt-1 flex flex-wrap gap-3">
@@ -1945,7 +2076,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                         Required Compute Resources (Eval Pool)
                       </label>
                       <span className="text-[10px] text-indigo-400 font-mono">
-                        {(editSessionCpuMilli / 1000).toFixed(1)} Cores • {editSessionRamMib} MiB
+                        {(editSessionCpuMilli / 1000).toFixed(1)} Cores • {editSessionRamMib} MiB{editSessionVramMib > 0 ? ` • ${editSessionVramMib} MiB GPU` : ''}
                       </span>
                     </div>
 
@@ -1954,18 +2085,89 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                       onChange={(e) => handleEditPresetChange(e.target.value)}
                       className="glass-input w-full text-xs"
                     >
-                      {RESOURCE_PRESETS.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({p.cpu_milli}m CPU, {p.ram_mib} MiB RAM)
-                        </option>
-                      ))}
+                      {RESOURCE_PRESETS.map((p) => {
+                        const effectiveVram = maxAllocatableVramMib > 0 ? Math.min(p.vram_mib, maxAllocatableVramMib) : 0;
+                        return (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.cpu_milli}m CPU, {p.ram_mib} MiB RAM{effectiveVram > 0 ? `, ${effectiveVram} MiB GPU` : ''})
+                          </option>
+                        );
+                      })}
                     </select>
                     <p className="text-[10px] text-slate-400 font-mono">
                       {RESOURCE_PRESETS.find((p) => p.id === editSessionResourcePreset)?.description}
                     </p>
 
+                    {hostGpus.length > 0 && (
+                      <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[10px] font-mono text-emerald-300 font-semibold">
+                            GPU: {hostGpus[0].model} ({maxAllocatableVramMib} MiB max)
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {[0, 1024, 2048, maxAllocatableVramMib].filter((v, i, arr) => v <= maxAllocatableVramMib && arr.indexOf(v) === i).map((val) => (
+                              <button
+                                key={val}
+                                type="button"
+                                onClick={() => {
+                                  setEditSessionVramMib(val);
+                                  if (val === 0) {
+                                    setEditSessionPerJobVramMib(0);
+                                  } else if (editSessionPerJobVramMib === 0 || editSessionPerJobVramMib > val) {
+                                    setEditSessionPerJobVramMib(Math.min(1024, val));
+                                  }
+                                }}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono border transition-colors ${
+                                  editSessionVramMib === val
+                                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 font-bold'
+                                    : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                                }`}
+                              >
+                                {val === 0 ? 'No GPU' : val === maxAllocatableVramMib ? `Max (${val})` : `${val} MiB`}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] text-slate-300 mb-1">Pool GPU VRAM (MiB)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={maxAllocatableVramMib || 65536}
+                              step={256}
+                              value={editSessionVramMib}
+                              onChange={(e) => {
+                                const val = Math.max(0, Number(e.target.value));
+                                setEditSessionVramMib(val);
+                                if (val === 0) {
+                                  setEditSessionPerJobVramMib(0);
+                                } else if (editSessionPerJobVramMib === 0 || editSessionPerJobVramMib > val) {
+                                  setEditSessionPerJobVramMib(Math.min(1024, val));
+                                }
+                              }}
+                              className="glass-input w-full text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-slate-300 mb-1">Per-Job GPU VRAM (MiB)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={editSessionVramMib}
+                              step={128}
+                              disabled={editSessionVramMib === 0}
+                              value={editSessionVramMib > 0 ? editSessionPerJobVramMib : 0}
+                              onChange={(e) => setEditSessionPerJobVramMib(Math.max(0, Math.min(editSessionVramMib, Number(e.target.value))))}
+                              className="glass-input w-full text-xs font-mono disabled:opacity-50"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     {editSessionResourcePreset === 'custom' && (
-                      <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-white/5 border border-white/10 animate-fade-in">
+                      <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-white/5 border border-white/10 animate-fade-in">
                         <div>
                           <label className="block text-[10px] text-slate-400 mb-1">CPU (milli-cores)</label>
                           <input
@@ -1987,6 +2189,26 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                             step={128}
                             value={editSessionRamMib}
                             onChange={(e) => setEditSessionRamMib(Number(e.target.value))}
+                            className="glass-input w-full text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">GPU VRAM (MiB)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={maxAllocatableVramMib > 0 ? maxAllocatableVramMib : 65536}
+                            step={256}
+                            value={editSessionVramMib}
+                            onChange={(e) => {
+                              const val = Math.max(0, Number(e.target.value));
+                              setEditSessionVramMib(val);
+                              if (val === 0) {
+                                setEditSessionPerJobVramMib(0);
+                              } else if (editSessionPerJobVramMib === 0 || editSessionPerJobVramMib > val) {
+                                setEditSessionPerJobVramMib(Math.min(1024, val));
+                              }
+                            }}
                             className="glass-input w-full text-xs font-mono"
                           />
                         </div>
@@ -2110,7 +2332,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                   {facultyReport.session?.title} — Faculty Report &amp; Leaderboard
                 </h3>
                 <p className="text-xs text-slate-400 font-mono mt-0.5">
-                  {facultyReport.session?.opens_at_ist} ➔ {facultyReport.session?.closes_at_ist} | Pool: {facultyReport.session?.cpu_milli}m / {facultyReport.session?.ram_mib} MiB
+                  {facultyReport.session?.opens_at_ist} ➔ {facultyReport.session?.closes_at_ist} | Pool: {facultyReport.session?.cpu_milli}m / {facultyReport.session?.ram_mib} MiB{(facultyReport.session?.vram_mib ?? 0) > 0 ? ` / ${facultyReport.session?.vram_mib} MiB GPU` : ''}
                 </p>
               </div>
 

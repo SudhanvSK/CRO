@@ -108,6 +108,10 @@ def init_db(engine=sync_engine):
                     conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN per_job_cpu_milli INTEGER DEFAULT 500"))
                 if "per_job_ram_mib" not in cols_ls:
                     conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN per_job_ram_mib INTEGER DEFAULT 256"))
+                if "vram_mib" not in cols_ls:
+                    conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN vram_mib INTEGER DEFAULT 0"))
+                if "per_job_vram_mib" not in cols_ls:
+                    conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN per_job_vram_mib INTEGER DEFAULT 0"))
                 if "max_tab_switches" not in cols_ls:
                     conn.execute(text("ALTER TABLE lab_sessions ADD COLUMN max_tab_switches INTEGER DEFAULT 3"))
                 if "target_scope" not in cols_ls:

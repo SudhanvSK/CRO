@@ -330,6 +330,20 @@ export const LiveMonitorPage: React.FC = () => {
                             <div className="h-full bg-purple-500 transition-all duration-300" style={{ width: `${ramPct}%` }} />
                           </div>
                         </div>
+                        {(s.vram_mib ?? 0) > 0 && (
+                          <div>
+                            <div className="flex justify-between text-slate-300">
+                              <span>Session GPU VRAM: {s.used_vram_mib ?? 0} / {s.vram_mib} MiB</span>
+                              <span className="text-emerald-400">{s.free_vram_mib ?? Math.max(0, (s.vram_mib ?? 0) - (s.used_vram_mib ?? 0))} MiB free</span>
+                            </div>
+                            <div className="h-2 rounded bg-slate-800 overflow-hidden mt-0.5">
+                              <div
+                                className="h-full bg-emerald-500 transition-all duration-300"
+                                style={{ width: `${(s.vram_mib ?? 0) > 0 ? Math.min(100, Math.round(((s.used_vram_mib ?? 0) / (s.vram_mib ?? 1)) * 100)) : 0}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
