@@ -252,6 +252,14 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
     setClosesAt(future.toISOString().slice(0, 16));
   }, []);
 
+  useEffect(() => {
+    if (activeTab !== 'sessions') return;
+    const t = setInterval(() => {
+      api.listLabSessions().then(setLabSessions).catch(() => {});
+    }, 5000);
+    return () => clearInterval(t);
+  }, [activeTab]);
+
   const handleOpenAnalytics = async (sessionId: number, initialTab: 'report' | 'leaderboard' | 'history' = 'report') => {
     setError(null);
     setReportModalSessionId(sessionId);
@@ -1161,7 +1169,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                   labSessions.map((s) => (
                     <div key={s.lab_session_id} className="p-4 rounded-xl bg-slate-900/40 dark:bg-slate-900/40 bg-slate-50 border border-white/5 dark:border-white/5 border-slate-200 flex items-center justify-between">
                       <div>
-                        <div className="flex items-center gap-2 mb-1">
+                        <div className="flex items-center gap-2 flex-wrap mb-1">
                           <span className="font-semibold text-slate-200 dark:text-slate-200 text-slate-900 text-xs">{s.title}</span>
                           <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
                             s.kind === 'exam'
@@ -1169,6 +1177,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ user }) => {
                               : 'bg-amber-500/10 text-amber-300 border border-amber-500/20'
                           }`}>
                             {s.kind} • Class {s.kind === 'exam' ? 1 : 2}
+                          </span>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">
+                            Faculty: {s.faculty_name ? `${s.faculty_name} (${s.faculty_id})` : s.faculty_id}
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-400 font-mono">

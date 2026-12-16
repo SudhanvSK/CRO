@@ -10,7 +10,7 @@ import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
@@ -217,6 +217,127 @@ def _is_student_eligible(db: Session, sess: LabSession, student_user: Optional[U
         .first()
     )
     return (student_user.faculty_id == sess.faculty_id) or (mapped_link is not None) or (invited is not None)
+
+
+def _get_eligible_student_ids(db: Session, sess: LabSession) -> Set[str]:
+    """
+    Returns exact set of valid student user_ids eligible for this session:
+    - 'selected': students listed in LabSessionStudent
+    - 'all_mapped': students mapped via User.faculty_id, FacultyStudent, or LabSessionStudent
+    """
+    if sess.target_scope == "selected":
+        invited_ids = {
+            r.student_id
+            for r in db.query(LabSessionStudent.student_id)
+            .filter(LabSessionStudent.lab_session_id == sess.lab_session_id)
+            .all()
+        }
+        if not invited_ids:
+            return set()
+        return {
+            u.user_id
+            for u in db.query(User.user_id)
+            .filter(User.role == "student", User.user_id.in_(invited_ids))
+            .all()
+        }
+
+    legacy_ids = {
+        u.user_id
+        for u in db.query(User.user_id)
+        .filter(User.role == "student", User.faculty_id == sess.faculty_id)
+        .all()
+    }
+    mapped_ids = {
+        fs.student_id
+        for fs in db.query(FacultyStudent.student_id)
+        .filter(FacultyStudent.faculty_id == sess.faculty_id)
+        .all()
+    }
+    invited_ids = {
+        r.student_id
+        for r in db.query(LabSessionStudent.student_id)
+        .filter(LabSessionStudent.lab_session_id == sess.lab_session_id)
+        .all()
+    }
+    candidate_ids = legacy_ids | mapped_ids | invited_ids
+    if not candidate_ids:
+        return set()
+    return {
+        u.user_id
+        for u in db.query(User.user_id)
+        .filter(User.role == "student", User.user_id.in_(candidate_ids))
+        .all()
+    }
+
+
+def _auto_close_session_if_all_finished(db: Session, sess: LabSession) -> bool:
+    """
+    Ends a Lab Evaluation ('exam') early and releases its reserved cluster resources
+    once every eligible mapped/selected student has finished ('submitted',
+    'auto_submitted', or 'disqualified').
+    """
+    if sess.kind != "exam":
+        return False
+
+    # Production SessionLocalSync uses autoflush=False; flush pending StudentEvaluation
+    # or roster edits before querying completion status from the database.
+    db.flush()
+
+    now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+    opens_naive = _to_naive_utc(sess.opens_at)
+    closes_naive = _to_naive_utc(sess.closes_at)
+    if not (opens_naive <= now_naive <= closes_naive):
+        return False
+
+    eligible_ids = _get_eligible_student_ids(db, sess)
+    if not eligible_ids:
+        return False
+
+    eval_rows = (
+        db.query(StudentEvaluation.student_id, StudentEvaluation.status)
+        .filter(
+            StudentEvaluation.lab_session_id == sess.lab_session_id,
+            StudentEvaluation.student_id.in_(eligible_ids),
+        )
+        .all()
+    )
+    status_by_sid = {row.student_id: row.status for row in eval_rows}
+    final_states = ("submitted", "auto_submitted", "disqualified")
+    if not all(status_by_sid.get(sid) in final_states for sid in eligible_ids):
+        return False
+
+    candidate_close = now_naive - timedelta(milliseconds=10)
+    if candidate_close <= opens_naive:
+        sess.opens_at = now_naive - timedelta(seconds=1)
+        candidate_close = now_naive - timedelta(milliseconds=10)
+
+    sess.closes_at = min(closes_naive, candidate_close)
+    return True
+
+
+def _notify_session_resources_released() -> None:
+    try:
+        from app.core.orchestrator import system_orchestrator
+        system_orchestrator.e3._notify_capacity_changed()
+        system_orchestrator._admission_event.set()
+    except Exception:
+        pass
+
+
+def reconcile_completed_exam_sessions(db: Session) -> int:
+    """Closes any active exam sessions where every eligible student has already ended their eval."""
+    now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+    exams = db.query(LabSession).filter(LabSession.kind == "exam").all()
+    closed_count = 0
+    for s in exams:
+        opens_naive = _to_naive_utc(s.opens_at)
+        closes_naive = _to_naive_utc(s.closes_at)
+        if opens_naive <= now_naive <= closes_naive and _auto_close_session_if_all_finished(db, s):
+            closed_count += 1
+    if closed_count > 0:
+        db.commit()
+        _notify_session_resources_released()
+    return closed_count
 
 
 def _get_session_problem_rows(db: Session, session_id: int) -> List[tuple]:
@@ -638,9 +759,7 @@ def _compute_leaderboard(db: Session, sess: LabSession) -> tuple[List[Dict[str, 
 
 
 def _count_eligible_students(db: Session, sess: LabSession) -> int:
-    if sess.target_scope == "selected":
-        return db.query(LabSessionStudent).filter(LabSessionStudent.lab_session_id == sess.lab_session_id).count()
-    return db.query(User).filter(User.role == "student", User.faculty_id == sess.faculty_id).count()
+    return len(_get_eligible_student_ids(db, sess))
 
 
 def _build_faculty_report_payload(db: Session, sess: LabSession) -> Dict[str, Any]:
@@ -858,13 +977,15 @@ def list_lab_sessions(
 ):
     """
     Lists lab/exam evaluation sessions.
-    Students see ONLY sessions assigned to them by their mapped faculty advisor.
-    Faculty & Admin see all sessions.
+    - Students see ONLY sessions assigned to them by their mapped faculty advisor.
+    - Faculty see ALL ACTIVE and UPCOMING sessions across faculties, plus COMPLETED
+      history belonging to the signed-in faculty only.
+    - Admin sees all sessions across all faculties.
     """
     sessions = db.query(LabSession).order_by(LabSession.opens_at.desc()).all()
     faculty_names = {
         u.user_id: u.full_name
-        for u in db.query(User).filter(User.role == "faculty").all()
+        for u in db.query(User).filter(User.role.in_(["faculty", "admin"])).all()
     }
 
     role_val = str(current_user.role.value if hasattr(current_user.role, "value") else current_user.role) if current_user else None
@@ -876,6 +997,13 @@ def list_lab_sessions(
         _build_session_item(db, s, current_user=current_user, faculty_names=faculty_names)
         for s in sessions
     ]
+    if role_val == "faculty" and current_user:
+        items = [
+            item
+            for item in items
+            if item.status_label in ("ACTIVE", "UPCOMING") or item.faculty_id == current_user.user_id
+        ]
+
     # Order Active first, Upcoming second, Completed history descending
     priority_order = {"ACTIVE": 0, "UPCOMING": 1, "COMPLETED": 2}
     items.sort(key=lambda x: (priority_order.get(x.status_label, 3), -x.opens_at.timestamp()))
@@ -1060,8 +1188,15 @@ def update_lab_session(
             if sid in valid_sids:
                 db.add(LabSessionStudent(lab_session_id=session_id, student_id=sid))
 
+    early_ended = False
+    if req.student_ids is not None or req.target_scope is not None:
+        db.flush()
+        early_ended = _auto_close_session_if_all_finished(db, sess)
+
     db.commit()
     db.refresh(sess)
+    if early_ended:
+        _notify_session_resources_released()
     return _build_session_item(db, sess, current_user=current_user)
 
 
@@ -1550,6 +1685,7 @@ def record_tab_strike(
     se.strike_log_json = json.dumps(logs)
 
     locked_now = False
+    early_ended = False
     if se.tab_switch_strikes >= max_strikes:
         se.status = "disqualified"
         se.submitted_at = now_naive
@@ -1558,15 +1694,19 @@ def record_tab_strike(
         se.problems_solved = solved
         se.total_score = int(round(avg_score))
         locked_now = True
+        early_ended = _auto_close_session_if_all_finished(db, sess)
 
     db.commit()
     db.refresh(se)
+    if early_ended:
+        _notify_session_resources_released()
 
     return {
         "tab_switch_strikes": se.tab_switch_strikes,
         "max_tab_switches": max_strikes,
         "locked": locked_now,
         "status": se.status,
+        "session_ended": early_ended,
         "strike_logs": logs,
         "message": (
             f"Tab-lock limit ({max_strikes}) exceeded. Evaluation locked and flagged."
@@ -1618,14 +1758,19 @@ def finish_evaluation(
 
     se.problems_solved = solved
     se.total_score = int(round(avg_score))
+    early_ended = _auto_close_session_if_all_finished(db, sess)
     db.commit()
     db.refresh(se)
+    if early_ended:
+        _notify_session_resources_released()
 
     return {
         "eval_id": se.eval_id,
         "lab_session_id": session_id,
         "status": se.status,
         "submitted_at": _ensure_utc(se.submitted_at),
+        "session_ended": early_ended,
+        "session_closes_at": _ensure_utc(sess.closes_at),
         "problems_solved": se.problems_solved,
         "total_problems": len(problem_defs),
         "total_score": avg_score,

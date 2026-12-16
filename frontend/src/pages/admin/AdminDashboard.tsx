@@ -683,15 +683,15 @@ export const AdminDashboard: React.FC = () => {
       {/* Add User Modal */}
       {showAddUserModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-          <div className="glass-card w-full max-w-md p-6 border border-white/10 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-rose-400" />
+          <div className="glass-card w-full max-w-md p-6 border border-slate-200 dark:border-white/10 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-rose-500 dark:text-rose-400" />
                 Register New User Account
               </h2>
               <button
                 onClick={() => setShowAddUserModal(false)}
-                className="text-slate-400 hover:text-white text-lg font-bold"
+                className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white text-lg font-bold"
               >
                 &times;
               </button>
@@ -699,15 +699,15 @@ export const AdminDashboard: React.FC = () => {
 
             <form onSubmit={handleCreateUser} className="space-y-3">
               <div>
-                <label className="text-xs text-slate-400 block mb-1">Account Role</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-400 block mb-1">Account Role</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setNewRole('student')}
                     className={`py-2 text-xs font-semibold rounded-xl border transition-all ${
                       newRole === 'student'
-                        ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                        : 'border-white/10 text-slate-400 hover:bg-white/5'
+                        ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/40'
+                        : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5'
                     }`}
                   >
                     Student
@@ -717,8 +717,8 @@ export const AdminDashboard: React.FC = () => {
                     onClick={() => setNewRole('faculty')}
                     className={`py-2 text-xs font-semibold rounded-xl border transition-all ${
                       newRole === 'faculty'
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                        : 'border-white/10 text-slate-400 hover:bg-white/5'
+                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40'
+                        : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5'
                     }`}
                   >
                     Faculty
@@ -727,7 +727,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-xs text-slate-400 block mb-1">
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-400 block mb-1">
                   {newRole === 'student' ? 'USN / Student ID' : 'Faculty ID / Username'}
                 </label>
                 <input
@@ -741,27 +741,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-xs text-slate-400 block mb-1">
-                  {editingUser.role === 'faculty' ? 'Faculty ID' : editingUser.role === 'admin' ? 'Admin ID' : 'Student USN / User ID'}
-                </label>
-                <input
-                  type="text"
-                  required
-                  disabled={(editingUser.original_user_id || editingUser.user_id) === 'admin'}
-                  value={editingUser.user_id}
-                  onChange={(e) => setEditingUser({ ...editingUser, user_id: e.target.value })}
-                  className="glass-input w-full text-xs font-mono disabled:opacity-60"
-                  placeholder="e.g. 01FE24BCS114 or faculty1"
-                />
-                {(editingUser.original_user_id || editingUser.user_id) !== 'admin' && (
-                  <p className="text-[10px] text-slate-400 mt-1">
-                    Only Admin can change a Student USN or Faculty ID; linked sessions &amp; submissions migrate automatically.
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Full Name</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-400 block mb-1">Full Name</label>
                 <input
                   type="text"
                   required
@@ -773,7 +753,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-xs text-slate-400 block mb-1">Email (Optional)</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-400 block mb-1">Email (Optional)</label>
                 <input
                   type="email"
                   placeholder="e.g. user@kletech.ac.in"
@@ -784,7 +764,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-xs text-slate-400 block mb-1">Initial Password</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-400 block mb-1">Initial Password</label>
                 <input
                   type="password"
                   required
@@ -794,7 +774,7 @@ export const AdminDashboard: React.FC = () => {
                 />
               </div>
 
-              <div className="pt-3 border-t border-white/10 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-slate-200 dark:border-white/10 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowAddUserModal(false)}
@@ -817,15 +797,15 @@ export const AdminDashboard: React.FC = () => {
       {/* Edit User Modal */}
       {editingUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-          <div className="glass-card w-full max-w-md p-6 border border-white/10 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-                <Pencil className="w-4 h-4 text-sky-400" />
+          <div className="glass-card w-full max-w-md p-6 border border-slate-200 dark:border-white/10 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-sky-500 dark:text-sky-400" />
                 Edit User Account ({editingUser.original_user_id || editingUser.user_id})
               </h2>
               <button
                 onClick={() => setEditingUser(null)}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -833,9 +813,9 @@ export const AdminDashboard: React.FC = () => {
 
             <form onSubmit={handleUpdateUser} className="space-y-3">
               <div>
-                <label className="text-xs text-slate-400 block mb-1">Account Role</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-400 block mb-1">Account Role</label>
                 {editingUser.user_id === 'admin' ? (
-                  <span className="text-xs font-mono font-bold text-rose-300">ADMIN (System Protected)</span>
+                  <span className="text-xs font-mono font-bold text-rose-600 dark:text-rose-300">ADMIN (System Protected)</span>
                 ) : (
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -843,8 +823,8 @@ export const AdminDashboard: React.FC = () => {
                       onClick={() => setEditingUser({ ...editingUser, role: 'student' })}
                       className={`py-2 text-xs font-semibold rounded-xl border transition-all ${
                         editingUser.role === 'student'
-                          ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                          : 'border-white/10 text-slate-400 hover:bg-white/5'
+                          ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/40'
+                          : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5'
                       }`}
                     >
                       Student
@@ -854,8 +834,8 @@ export const AdminDashboard: React.FC = () => {
                       onClick={() => setEditingUser({ ...editingUser, role: 'faculty' })}
                       className={`py-2 text-xs font-semibold rounded-xl border transition-all ${
                         editingUser.role === 'faculty'
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                          : 'border-white/10 text-slate-400 hover:bg-white/5'
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40'
+                          : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5'
                       }`}
                     >
                       Faculty
@@ -865,7 +845,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-xs text-slate-400 block mb-1">
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-400 block mb-1">
                   {editingUser.role === 'faculty' ? 'Faculty ID' : editingUser.role === 'admin' ? 'Admin ID' : 'Student USN / User ID'}
                 </label>
                 <input
@@ -878,14 +858,14 @@ export const AdminDashboard: React.FC = () => {
                   placeholder="e.g. 01FE24BCS114 or faculty1"
                 />
                 {(editingUser.original_user_id || editingUser.user_id) !== 'admin' && (
-                  <p className="text-[10px] text-slate-400 mt-1">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
                     Only Admin can change a Student USN or Faculty ID; linked sessions &amp; submissions migrate automatically.
                   </p>
                 )}
               </div>
 
               <div>
-                <label className="text-xs text-slate-400 block mb-1">Full Name</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-400 block mb-1">Full Name</label>
                 <input
                   type="text"
                   required
@@ -896,7 +876,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-xs text-slate-400 block mb-1">Email</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-400 block mb-1">Email</label>
                 <input
                   type="email"
                   required
@@ -907,7 +887,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-xs text-slate-400 block mb-1">Reset Password (leave empty to keep unchanged)</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-400 block mb-1">Reset Password (leave empty to keep unchanged)</label>
                 <input
                   type="password"
                   placeholder="New password..."
@@ -917,7 +897,7 @@ export const AdminDashboard: React.FC = () => {
                 />
               </div>
 
-              <div className="pt-3 border-t border-white/10 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-slate-200 dark:border-white/10 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingUser(null)}

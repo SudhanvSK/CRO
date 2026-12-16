@@ -780,7 +780,11 @@ export const EvaluationsPage: React.FC<EvaluationsPageProps> = ({ user }) => {
       setEvalLocked(true);
       setEvalStatus(fin.status);
       try { sessionStorage.removeItem(`cro_active_eval_${user.user_id}`); } catch {}
-      setBannerMsg('Lab exam submitted successfully!');
+      setBannerMsg(
+        fin.session_ended
+          ? 'Lab exam submitted! All students have finished — evaluation closed and resources released.'
+          : 'Lab exam submitted successfully!'
+      );
       loadSessions();
       openReportModal(sid, activeEval.session.title);
     } catch (err: any) {
@@ -805,6 +809,16 @@ export const EvaluationsPage: React.FC<EvaluationsPageProps> = ({ user }) => {
       (s) => s.kind === 'exam' && s.status_label === 'ACTIVE' && s.student_eval?.status === 'disqualified'
     );
   }, [sessions]);
+
+  // If the exam closes early (because all remaining students finished), automatically unlock suspended view
+  useEffect(() => {
+    if (!activeEval || !isDisqualifiedSuspended) return;
+    const match = sessions.find((s) => s.lab_session_id === activeEval.session.lab_session_id);
+    if (match && match.status_label === 'COMPLETED') {
+      setActiveEval(null);
+      setIsDisqualifiedSuspended(false);
+    }
+  }, [activeEval, isDisqualifiedSuspended, sessions]);
 
   // =========================================================================
   // SUSPENDED SCREEN (Disqualified while exam is still running)
