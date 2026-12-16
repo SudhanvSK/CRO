@@ -159,6 +159,19 @@ def submit_job(
         if not sess:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Lab session {req.lab_session_id} not found")
 
+        if req.problem_id is not None:
+            assigned_pids = {
+                r.problem_id
+                for r in db.query(LabSessionProblem.problem_id)
+                .filter(LabSessionProblem.lab_session_id == sess.lab_session_id)
+                .all()
+            }
+            if assigned_pids and req.problem_id not in assigned_pids:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Problem #{req.problem_id} is not assigned to lab session '{sess.title}'."
+                )
+
         now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
         opens_naive = sess.opens_at.replace(tzinfo=None) if sess.opens_at.tzinfo else sess.opens_at
         closes_naive = sess.closes_at.replace(tzinfo=None) if sess.closes_at.tzinfo else sess.closes_at
