@@ -79,7 +79,10 @@ export const LiveMonitorPage: React.FC = () => {
       addLog('recovery_event', `RECOVERY: Worker lost for Job #${d.job_id}. Action: ${d.action} (retry ${d.retry_count}/2)`);
     });
 
+    const interval = setInterval(fetchTelemetry, 2000);
+
     return () => {
+      clearInterval(interval);
       unsubCap();
       unsubState();
       unsubRecov();
@@ -256,39 +259,81 @@ export const LiveMonitorPage: React.FC = () => {
         <div className="space-y-6 animate-in fade-in duration-150">
           {/* Active Scheduled Session Dynamic Allocation Banner */}
           {activeSessions.length > 0 && (
-            <div className="p-4 rounded-xl bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-sky-500/10 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
-                  <Calendar className="w-5 h-5 animate-pulse" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-slate-100 dark:text-slate-100 text-slate-900">
-                      Active Scheduled Lab / Exam Session Allocation
-                    </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                      Dynamic Cluster Reservation
-                    </span>
+            <div className="p-4 rounded-xl bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-sky-500/10 border border-indigo-500/30 space-y-3 shadow-lg">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
+                    <Calendar className="w-5 h-5 animate-pulse" />
                   </div>
-                  <div className="text-[11px] text-slate-300 dark:text-slate-300 text-slate-600 mt-1 flex flex-wrap gap-y-1">
-                    {activeSessions.map((s) => (
-                      <span key={s.lab_session_id} className="mr-3">
-                        <strong className="text-indigo-400">{s.title}</strong> ({s.kind.toUpperCase()}):{' '}
-                        <span className="font-mono text-sky-400">{(s.cpu_milli / 1000).toFixed(1)} Cores ({s.cpu_milli}m)</span> •{' '}
-                        <span className="font-mono text-purple-400">{(s.ram_mib / 1024).toFixed(1)} GB ({s.ram_mib} MiB)</span>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-slate-100 dark:text-slate-100 text-slate-900">
+                        Active Scheduled Lab / Exam Session Isolation Pools
                       </span>
-                    ))}
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                        Strict Session Caps
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 font-mono mt-0.5">
+                      Each evaluation draws compute strictly from its reserved pool; overflow jobs queue until pool capacity frees.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 text-xs font-mono self-start sm:self-auto">
+                  <div className="px-3 py-1.5 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-indigo-700 dark:text-indigo-300">
+                    Reserved CPU: <strong className="text-indigo-950 dark:text-white">{sessionAllocatedCpu}m</strong>
+                  </div>
+                  <div className="px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-700 dark:text-purple-300">
+                    Reserved RAM: <strong className="text-purple-950 dark:text-white">{sessionAllocatedRam} MiB</strong>
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 text-xs font-mono self-start sm:self-auto">
-                <div className="px-3 py-1.5 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-indigo-700 dark:text-indigo-300">
-                  Reserved CPU: <strong className="text-indigo-950 dark:text-white">{sessionAllocatedCpu}m</strong>
-                </div>
-                <div className="px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-700 dark:text-purple-300">
-                  Reserved RAM: <strong className="text-purple-950 dark:text-white">{sessionAllocatedRam} MiB</strong>
-                </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                {activeSessions.map((s) => {
+                  const usedCpu = s.used_cpu_milli ?? 0;
+                  const freeCpu = s.free_cpu_milli ?? Math.max(0, s.cpu_milli - usedCpu);
+                  const usedRam = s.used_ram_mib ?? 0;
+                  const freeRam = s.free_ram_mib ?? Math.max(0, s.ram_mib - usedRam);
+                  const queued = s.queued_jobs ?? 0;
+                  const ramPct = s.ram_mib > 0 ? Math.min(100, Math.round((usedRam / s.ram_mib) * 100)) : 0;
+                  const cpuPct = s.cpu_milli > 0 ? Math.min(100, Math.round((usedCpu / s.cpu_milli) * 100)) : 0;
+
+                  return (
+                    <div key={s.lab_session_id} className="p-3 rounded-xl bg-slate-950/60 border border-white/10 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-100 truncate">
+                          #{s.lab_session_id} {s.title} <span className="text-[10px] uppercase text-indigo-400">({s.kind})</span>
+                        </span>
+                        <span className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold ${queued > 0 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-emerald-500/15 text-emerald-300'}`}>
+                          {queued} queued
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5 font-mono text-[11px]">
+                        <div>
+                          <div className="flex justify-between text-slate-300">
+                            <span>Session CPU: {usedCpu} / {s.cpu_milli} m</span>
+                            <span className="text-sky-400">{freeCpu}m free ({cpuPct}%)</span>
+                          </div>
+                          <div className="h-2 rounded bg-slate-800 overflow-hidden mt-0.5">
+                            <div className="h-full bg-sky-500 transition-all duration-300" style={{ width: `${cpuPct}%` }} />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-slate-300">
+                            <span>Session RAM: {usedRam} / {s.ram_mib} MiB</span>
+                            <span className="text-purple-400">{freeRam} MiB free ({ramPct}%)</span>
+                          </div>
+                          <div className="h-2 rounded bg-slate-800 overflow-hidden mt-0.5">
+                            <div className="h-full bg-purple-500 transition-all duration-300" style={{ width: `${ramPct}%` }} />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -381,7 +426,7 @@ export const LiveMonitorPage: React.FC = () => {
                         'repeating-linear-gradient(-45deg, rgba(217, 119, 6, 0.9), rgba(217, 119, 6, 0.9) 2px, transparent 2px, transparent 5px)',
                     }}
                   />
-                  <span>reserved, never allocated</span>
+                  <span>host reserve (10% protected)</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="w-3.5 h-3.5 border border-slate-800 dark:border-slate-500 bg-white dark:bg-slate-950 inline-block" />

@@ -50,7 +50,7 @@ def get_system_info(db: Session = Depends(get_db)):
     endpoints = {
         "rest_api_base": f"http://{lan_ip}:{port}/api",
         "websocket_url": f"ws://{lan_ip}:{port}/ws/events",
-        "frontend_url": f"http://{lan_ip}:5173",
+        "frontend_url": f"http://{lan_ip}:3000",
         "docs_url": f"http://{lan_ip}:{port}/docs"
     }
 
@@ -78,7 +78,7 @@ def get_network_endpoints():
         "server_ip": lan_ip,
         "api_url": f"http://{lan_ip}:{port}/api",
         "ws_url": f"ws://{lan_ip}:{port}/ws/events",
-        "frontend_url": f"http://{lan_ip}:5173"
+        "frontend_url": f"http://{lan_ip}:3000"
     }
 
 @router.post("/capacity-mode")

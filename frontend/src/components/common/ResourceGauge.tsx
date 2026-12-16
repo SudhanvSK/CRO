@@ -92,12 +92,13 @@ export const CapacityBarRow: React.FC<{
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-600 dark:text-slate-400">
-        <span>
-          {safeReserved.toLocaleString()} reserved, {safeFree.toLocaleString()} free
-        </span>
-        {sessionAllocated > 0 && (
-          <span className="text-[11px] text-indigo-600 dark:text-indigo-400">
-            includes {sessionAllocated.toLocaleString()} {unitLabel} active session reserve
+        {sessionAllocated > 0 ? (
+          <span>
+            <strong className="text-indigo-700 dark:text-indigo-300">{sessionAllocated.toLocaleString()} {unitLabel} session reserved</strong> · {safeReserved.toLocaleString()} host guard · {safeFree.toLocaleString()} free
+          </span>
+        ) : (
+          <span>
+            {safeReserved.toLocaleString()} host reserve, {safeFree.toLocaleString()} free
           </span>
         )}
       </div>

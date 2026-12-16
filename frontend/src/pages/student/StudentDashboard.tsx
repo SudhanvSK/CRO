@@ -4,11 +4,10 @@ import { api } from '../../services/api';
 import { wsService } from '../../services/websocket';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { JobDetailModal } from '../../components/common/JobDetailModal';
-import { SubmitWorkloadModal } from '../../components/common/SubmitWorkloadModal';
 import { formatTime24IST, formatClientIp } from '../../utils/formatters';
 import {
   Layers,
-  PlusCircle,
+  ClipboardCheck,
   RefreshCw,
   Eye,
   XCircle,
@@ -17,14 +16,14 @@ import {
 
 interface StudentDashboardProps {
   user: User;
+  onOpenEvaluations?: () => void;
 }
 
-export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
+export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user, onOpenEvaluations }) => {
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [stateFilter, setStateFilter] = useState<string>('all');
   const [selectedJobId, setSelectedJobId] = useState<number | null>(null);
-  const [showSubmitModal, setShowSubmitModal] = useState(false);
 
   const fetchJobs = async () => {
     try {
@@ -108,13 +107,15 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
           >
             <RefreshCw className="w-4 h-4" />
           </button>
-          <button
-            onClick={() => setShowSubmitModal(true)}
-            className="tactile-btn tactile-btn-primary px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-lg shadow-sky-500/20"
-          >
-            <PlusCircle className="w-4 h-4" />
-            Submit Workload
-          </button>
+          {user.role === 'student' && onOpenEvaluations && (
+            <button
+              onClick={onOpenEvaluations}
+              className="tactile-btn tactile-btn-primary px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-lg shadow-emerald-500/20"
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              Open Lab Evaluations
+            </button>
+          )}
         </div>
       </div>
 
@@ -292,16 +293,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ user }) => {
         />
       )}
 
-      {showSubmitModal && (
-        <SubmitWorkloadModal
-          onClose={() => setShowSubmitModal(false)}
-          onSuccess={(jobId) => {
-            setShowSubmitModal(false);
-            fetchJobs();
-            setSelectedJobId(jobId);
-          }}
-        />
-      )}
     </div>
   );
 };

@@ -10,7 +10,7 @@ from sqlalchemy import select, func, and_
 from sqlalchemy.orm import Session
 
 from app.models.resources import Resource, Allocation, AllocationItem, AllocationAudit
-from app.models.jobs import Job
+from app.models.jobs import Job, LabSession
 from app.models.users import JobStateHistory
 from app.engines.e3_allocation.schemas import (
     ResourceVector,
@@ -28,7 +28,7 @@ class ResourceAllocationService:
     def __init__(self):
         self._capacity_listeners: List[Callable[[], None]] = []
         # SQLite dialect fallback lock for concurrent threads
-        self._sqlite_mutex = threading.Lock()
+        self._sqlite_mutex = threading.RLock()
 
     def subscribe_capacity_changed(self, callback: Callable[[], None]) -> None:
         """Register a callback (e.g. from E2) to wake admission when capacity changes"""
@@ -42,6 +42,47 @@ class ResourceAllocationService:
                 cb()
             except Exception as e:
                 logger.error(f"Error in capacity changed listener: {e}", exc_info=True)
+
+    def get_session_usage(self, session: Session, lab_session_id: int) -> tuple[int, int]:
+        """Returns currently open (cpu_milli, ram_mib) allocated to running/allocated jobs in this lab session."""
+        row = session.query(
+            func.coalesce(func.sum(Job.cpu_milli), 0),
+            func.coalesce(func.sum(Job.ram_mib), 0),
+        ).join(
+            Allocation, Allocation.job_id == Job.job_id
+        ).filter(
+            and_(
+                Job.lab_session_id == lab_session_id,
+                Allocation.status == "open",
+            )
+        ).first()
+        return (int(row[0] or 0), int(row[1] or 0)) if row else (0, 0)
+
+    def get_active_session_reserves(self, session: Session) -> Dict[int, Dict[str, int]]:
+        """
+        Returns a mapping of active lab_session_id -> budget/usage/remaining for sessions open right now.
+        """
+        now = datetime.now(timezone.utc)
+        sessions = session.query(LabSession).all()
+        active_map: Dict[int, Dict[str, int]] = {}
+        for s in sessions:
+            s_open = s.opens_at.replace(tzinfo=timezone.utc) if s.opens_at.tzinfo is None else s.opens_at
+            s_close = s.closes_at.replace(tzinfo=timezone.utc) if s.closes_at.tzinfo is None else s.closes_at
+            if s_open <= now <= s_close:
+                used_cpu, used_ram = self.get_session_usage(session, s.lab_session_id)
+                total_cpu = int(getattr(s, "cpu_milli", 2000) or 2000)
+                total_ram = int(getattr(s, "ram_mib", 2048) or 2048)
+                active_map[s.lab_session_id] = {
+                    "total_cpu": total_cpu,
+                    "total_ram": total_ram,
+                    "used_cpu": used_cpu,
+                    "used_ram": used_ram,
+                    "free_cpu": max(0, total_cpu - used_cpu),
+                    "free_ram": max(0, total_ram - used_ram),
+                    "unconsumed_cpu": max(0, total_cpu - used_cpu),
+                    "unconsumed_ram": max(0, total_ram - used_ram),
+                }
+        return active_map
 
     def get_capacity_snapshot(self, session: Session) -> CapacitySnapshot:
         """
@@ -127,9 +168,38 @@ class ResourceAllocationService:
                     reason="System resource rows missing from database"
                 )
 
-            # Step 4 & 5: Verify CPU and RAM fit
+            # Step 4 & 5: Verify CPU and RAM fit (enforcing strict per-session slice isolation when applicable)
             cpu_available = cpu_res.total - cpu_res.reserved - cpu_res.allocated
             ram_available = ram_res.total - ram_res.reserved - ram_res.allocated
+
+            job_obj = session.query(Job).filter(Job.job_id == job_id).first()
+            active_reserves = self.get_active_session_reserves(session)
+
+            if job_obj and job_obj.lab_session_id is not None:
+                lab_sess = session.query(LabSession).filter(
+                    LabSession.lab_session_id == job_obj.lab_session_id
+                ).first()
+                if lab_sess:
+                    used_s_cpu, used_s_ram = self.get_session_usage(session, lab_sess.lab_session_id)
+                    sess_free_cpu = max(0, int(lab_sess.cpu_milli or 0) - used_s_cpu)
+                    sess_free_ram = max(0, int(lab_sess.ram_mib or 0) - used_s_ram)
+                    if vector.cpu_milli > sess_free_cpu or vector.ram_mib > sess_free_ram:
+                        self._record_refusal(
+                            session, job_id,
+                            f"Insufficient session capacity for LabSession #{lab_sess.lab_session_id}: "
+                            f"requested CPU={vector.cpu_milli} (session_free={sess_free_cpu}), "
+                            f"RAM={vector.ram_mib} (session_free={sess_free_ram})"
+                        )
+                        return AllocationResult(
+                            outcome=AllocationOutcome.REFUSED,
+                            reason="Insufficient lab session CPU or RAM budget"
+                        )
+            else:
+                # Non-session jobs must respect unconsumed slices reserved for active lab sessions
+                unconsumed_cpu = sum(v["unconsumed_cpu"] for v in active_reserves.values())
+                unconsumed_ram = sum(v["unconsumed_ram"] for v in active_reserves.values())
+                cpu_available = max(0, cpu_available - unconsumed_cpu)
+                ram_available = max(0, ram_available - unconsumed_ram)
 
             if vector.cpu_milli > cpu_available or vector.ram_mib > ram_available:
                 self._record_refusal(
@@ -266,6 +336,7 @@ class ResourceAllocationService:
         if is_sqlite:
             self._sqlite_mutex.acquire()
 
+        released_result: Optional[ReleaseResult] = None
         try:
             # Step 2: Lock open allocation for job
             alloc_query = session.query(Allocation).filter(
@@ -291,7 +362,8 @@ class ResourceAllocationService:
                 allocation.status = "released"
                 allocation.released_at = datetime.now(timezone.utc)
                 session.commit()
-                return ReleaseResult(outcome=ReleaseOutcome.RELEASED, allocation_id=allocated_id)
+                released_result = ReleaseResult(outcome=ReleaseOutcome.RELEASED, allocation_id=allocated_id)
+                return released_result
 
             # Step 4: Lock affected resource rows in strictly ascending resource_id order
             item_res_ids = sorted([item.resource_id for item in items])
@@ -354,11 +426,7 @@ class ResourceAllocationService:
 
             # Step 9: Commit
             session.commit()
-
-            # Step 10: Notify E2
-            self._notify_capacity_changed()
-
-            return ReleaseResult(
+            released_result = ReleaseResult(
                 outcome=ReleaseOutcome.RELEASED,
                 allocation_id=allocated_id,
                 released_cpu_milli=released_cpu,
@@ -366,9 +434,16 @@ class ResourceAllocationService:
                 released_vram_mib=released_vram,
                 gpu_index=gpu_idx
             )
+            return released_result
+        except Exception:
+            session.rollback()
+            raise
         finally:
             if is_sqlite:
                 self._sqlite_mutex.release()
+            # Step 10: Notify E2 strictly AFTER releasing SQLite mutex so awakened admission loop never contends
+            if released_result is not None:
+                self._notify_capacity_changed()
 
     def reconcile_allocations(self, session: Session) -> Dict[str, any]:
         """
