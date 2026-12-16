@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { api } from '../../services/api';
 import { CodeEditor } from '../../components/common/CodeEditor';
 import { ProblemSummary, ProblemDetail, JobDetail, LabSessionItem } from '../../types';
@@ -250,12 +250,44 @@ export const CodeArenaPage: React.FC = () => {
     }).catch(console.error);
   };
 
+  const selectedLabSession = useMemo(
+    () => labSessions.find((s) => s.lab_session_id === selectedLabSessionId) || null,
+    [labSessions, selectedLabSessionId]
+  );
+
+  // Strict per-session problem list for Code Arena's Lab Session dropdown
+  const sessionProblems = useMemo<ProblemSummary[]>(() => {
+    if (!selectedLabSession) return [];
+    if (selectedLabSession.assigned_problems && selectedLabSession.assigned_problems.length > 0) {
+      return selectedLabSession.assigned_problems.map((ap) => {
+        const full = problems.find((p) => p.problem_id === ap.problem_id);
+        return (
+          full || {
+            problem_id: ap.problem_id,
+            created_by: '',
+            title: ap.title,
+            description: '',
+            time_limit_ms: ap.time_limit_ms,
+            memory_limit_mib: ap.memory_limit_mib,
+            created_at: new Date().toISOString(),
+          }
+        );
+      });
+    }
+    if (selectedLabSession.problem_ids && selectedLabSession.problem_ids.length > 0) {
+      const orderMap = new Map<number, number>(
+        selectedLabSession.problem_ids.map((id, idx) => [id, idx])
+      );
+      return problems
+        .filter((p) => orderMap.has(p.problem_id))
+        .sort((a, b) => (orderMap.get(a.problem_id) ?? 0) - (orderMap.get(b.problem_id) ?? 0));
+    }
+    return [];
+  }, [selectedLabSession, problems]);
+
   useEffect(() => {
     api.listProblems().then((list) => {
       setProblems(list);
-      if (list.length > 0) {
-        setSelectedProblemId(list[0].problem_id);
-      }
     }).catch(console.error);
 
     refreshActiveLabSessions();
@@ -268,10 +300,24 @@ export const CodeArenaPage: React.FC = () => {
   }, [mode]);
 
   useEffect(() => {
-    if (selectedProblemId) {
-      api.getProblem(selectedProblemId, selectedLabSessionId ?? undefined).then(setSelectedProblem).catch(console.error);
+    if (mode !== 'problem') return;
+    if (sessionProblems.length === 0) {
+      setSelectedProblemId(null);
+      setSelectedProblem(null);
+      return;
     }
-  }, [selectedProblemId, selectedLabSessionId]);
+    if (!selectedProblemId || !sessionProblems.some((p) => p.problem_id === selectedProblemId)) {
+      setSelectedProblemId(sessionProblems[0].problem_id);
+    }
+  }, [mode, selectedLabSessionId, sessionProblems, selectedProblemId]);
+
+  useEffect(() => {
+    if (mode === 'problem' && selectedProblemId) {
+      api.getProblem(selectedProblemId, selectedLabSessionId ?? undefined).then(setSelectedProblem).catch(console.error);
+    } else if (!selectedProblemId || mode !== 'problem') {
+      setSelectedProblem(null);
+    }
+  }, [mode, selectedProblemId, selectedLabSessionId]);
 
   const getTemplateFor = (lang: SelectedLanguage) => {
     switch (lang) {
@@ -339,6 +385,10 @@ export const CodeArenaPage: React.FC = () => {
     const isColab = language === 'colab';
     if (mode === 'problem' && (labSessions.length === 0 || !selectedLabSessionId)) {
       setSubmitAckMsg('No active lab session found. Switch to Normal Run to execute custom code.');
+      return;
+    }
+    if (mode === 'problem' && isSubmission && !selectedProblemId) {
+      setSubmitAckMsg('No problem is assigned to the selected lab session.');
       return;
     }
 
@@ -469,14 +519,21 @@ export const CodeArenaPage: React.FC = () => {
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Lab Problem:</label>
                 <select
                   value={selectedProblemId || ''}
-                  onChange={(e) => setSelectedProblemId(Number(e.target.value))}
-                  className="glass-input text-xs font-medium py-1 px-2.5"
+                  onChange={(e) => setSelectedProblemId(e.target.value ? Number(e.target.value) : null)}
+                  disabled={sessionProblems.length === 0}
+                  className="glass-input text-xs font-medium py-1 px-2.5 disabled:opacity-60"
                 >
-                  {problems.map((p) => (
-                    <option key={p.problem_id} value={p.problem_id} className="bg-slate-900 text-white">
-                      #{p.problem_id} - {p.title}
+                  {sessionProblems.length === 0 ? (
+                    <option value="" className="bg-slate-900 text-slate-300">
+                      {labSessions.length === 0 ? 'No Active Lab Session' : 'No Problems Assigned'}
                     </option>
-                  ))}
+                  ) : (
+                    sessionProblems.map((p) => (
+                      <option key={p.problem_id} value={p.problem_id} className="bg-slate-900 text-white">
+                        #{p.problem_id} - {p.title}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -504,7 +561,13 @@ export const CodeArenaPage: React.FC = () => {
               </div>
             </div>
 
-            {selectedProblem && (
+            {labSessions.length > 0 && sessionProblems.length === 0 && (
+            <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-xs text-amber-900 dark:text-amber-200 font-medium">
+              No programming problems were selected for this lab session. Switch to <strong>Normal Run</strong> to run custom code, or ask your faculty to assign problems to this session.
+            </div>
+          )}
+
+          {selectedProblem && (
               <div className="flex items-center gap-2 text-xs font-mono">
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-sky-500/20 text-sky-700 dark:text-sky-400 border border-sky-500/30">
                   {selectedProblem.time_limit_ms} ms Limit
@@ -519,6 +582,12 @@ export const CodeArenaPage: React.FC = () => {
           {labSessions.length === 0 && (
             <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-xs text-amber-900 dark:text-amber-200 font-medium">
               No active lab session right now. Lab Session runs &amp; submissions are disabled until a faculty opens a session; switch to <strong>Normal Run</strong> to run regular code.
+            </div>
+          )}
+
+          {labSessions.length > 0 && sessionProblems.length === 0 && (
+            <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-xs text-amber-900 dark:text-amber-200 font-medium">
+              No programming problems were selected for this lab session. Switch to <strong>Normal Run</strong> to run custom code, or ask your faculty to assign problems to this session.
             </div>
           )}
 
@@ -678,7 +747,11 @@ export const CodeArenaPage: React.FC = () => {
             <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
               <Server className="w-3.5 h-3.5 text-cyan-500" />
               <span>
-                {language === 'colab' ? 'Resource: 2.0 Cores • 4096 MB RAM' : 'Resource: 1.0 Core • 512 MB RAM'}
+                {language === 'colab'
+                  ? 'Resource: 2.0 Cores • 4096 MB RAM'
+                  : mode === 'problem' && selectedLabSession
+                  ? `Session Pool: ${((selectedLabSession.cpu_milli ?? 1000) / 1000).toFixed(1)}c • ${selectedLabSession.ram_mib ?? 256} MiB (Per-Job: ${selectedLabSession.per_job_cpu_milli ?? 500}m / ${selectedLabSession.per_job_ram_mib ?? 128} MiB)`
+                  : 'Resource: 1.0 Core • 512 MB RAM'}
               </span>
             </div>
 
@@ -697,7 +770,7 @@ export const CodeArenaPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleExecute(true)}
-                  disabled={executing || labSessions.length === 0 || !selectedLabSessionId}
+                  disabled={executing || labSessions.length === 0 || !selectedLabSessionId || !selectedProblemId}
                   className="tactile-btn tactile-btn-primary px-5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-lg shadow-sky-500/20 transition-all hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Send className="w-3.5 h-3.5" />
